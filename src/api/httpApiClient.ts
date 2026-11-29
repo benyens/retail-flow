@@ -192,11 +192,15 @@ export class HttpApiClient implements ApiClient {
   createSale(
     branchId: string, sessionId: string, customerId: string | null, docType: DocumentType,
     lines: Omit<SalesLine, "id" | "salesDocumentId">[], payments: Omit<Payment, "id" | "salesDocumentId" | "cashSessionId" | "createdAt">[],
-    discountReason?: string,
+    discountReason?: string, discountApprovalId?: string,
   ): Promise<{ document: SalesDocument; dteRequest: DTERequest }> {
-    return post("/sales", { branchId, sessionId, customerId, docType, lines, payments, discountReason });
+    return post("/sales", { branchId, sessionId, customerId, docType, lines, payments, discountReason, discountApprovalId });
   }
   getPosSettings(): Promise<import('@/types').PosSettings> { return get("/settings/pos"); }
+  getDiscountApprovers(branchId: string): Promise<import('@/types').DiscountApprover[]> { return get(`/discount-approvers${qs({ branchId })}`); }
+  requestDiscountApproval(input: { branchId: string; approverId: string; password: string; maxExcess: number; reason: string }): Promise<import('@/types').DiscountApproval> {
+    return post("/discount-approvals", input);
+  }
   getSales(branchId: string, sessionId?: string): Promise<SalesDocument[]> { return get<SalesDocument[]>(`/sales${qs({ branchId, sessionId })}`); }
   getReceipt(saleId: string): Promise<import('@/types').Receipt> { return get(`/sales/${saleId}/receipt`); }
   getSaleDetail(saleId: string): Promise<{ document: SalesDocument; lines: SalesLine[]; payments: Payment[]; dte: DTERequest | null }> { return get(`/sales/${saleId}`); }

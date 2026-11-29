@@ -59,3 +59,11 @@ export function applyDiscounts(cart: Cart, lineRules: Record<string, DiscountRul
 export function exceedsCashierCap(cart: PricedCart, capPct: number): PricedLine | null {
   return cart.lines.find((l) => l.discountAmount > 0 && l.discountAmount > Math.ceil((l.gross * capPct) / 100)) ?? null;
 }
+
+/**
+ * Pesos que el carrito descuenta por sobre el tope del cajero, sumando todas las líneas
+ * (mismo cálculo que `createSale`). 0 = no hace falta autorización.
+ */
+export function cashierExcess(cart: PricedCart, capPct: number): number {
+  return cart.lines.reduce((sum, l) => sum + Math.max(0, l.discountAmount - Math.ceil((l.gross * capPct) / 100)), 0);
+}

@@ -10,7 +10,7 @@ import type { AuditLog } from '@/types';
 import { formatDateTime } from '@/utils/format';
 const ACTIONS: Record<string, string> = {
   CREATE_SALE: 'Venta', VOID_SALE_INTERNAL: 'Anulación de venta', CREATE_CREDIT_NOTE: 'Nota de crédito',
-  SALE_DISCOUNT: 'Venta con descuento',
+  SALE_DISCOUNT: 'Venta con descuento', APPROVE_DISCOUNT: 'Descuento autorizado por encargado',
   OPEN_CASH: 'Apertura de caja', CLOSE_CASH: 'Cierre de caja', CASH_MOVEMENT: 'Movimiento de caja',
   ADJUST_STOCK: 'Ajuste de stock', SET_MIN_STOCK: 'Stock mínimo', SET_PRICE: 'Cambio de precio', REMOVE_PRICE: 'Precio quitado de una lista',
   CREATE_STOCK_TRANSFER: 'Traslado enviado', RECEIVE_STOCK_TRANSFER: 'Traslado recibido', CANCEL_STOCK_TRANSFER: 'Traslado anulado',
@@ -34,7 +34,7 @@ const ENTITIES: Record<string, string> = {
   SalesDocument: 'Venta', CashSession: 'Sesión de caja', CashMovement: 'Movimiento de caja', InventoryMovement: 'Movimiento de stock',
   VariantPrice: 'Precio', PurchaseInvoice: 'Factura de compra', Product: 'Producto', VariantGroup: 'Grupo de variantes',
   Variant: 'Variante', WholesaleTier: 'Tramo mayorista', ProductCategory: 'Categoría', Supplier: 'Proveedor',
-  Employee: 'Empleado', Customer: 'Cliente', User: 'Usuario', StockTransfer: 'Traslado', StockCount: 'Conteo de inventario',
+  Employee: 'Empleado', Customer: 'Cliente', User: 'Usuario', StockTransfer: 'Traslado', StockCount: 'Conteo de inventario', DiscountApproval: 'Autorización de descuento',
   PriceList: 'Lista de precios', Company: 'Empresa', Branch: 'Local', CashRegister: 'Caja',
 };
 export default function AuditPage() {

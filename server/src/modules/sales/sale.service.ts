@@ -84,7 +84,7 @@ export class SaleService {
 
   async createSale(
     branchId: string, sessionId: string, customerId: string | null, docType: "BOLETA" | "FACTURA",
-    lines: SaleLineInput[], payments: PaymentInput[], createdBy: string, discountReason?: string,
+    lines: SaleLineInput[], payments: PaymentInput[], createdBy: string, discountReason?: string, discountApprovalId?: string,
   ) {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM cash_sessions WHERE id = ${sessionId} FOR UPDATE`;
@@ -105,6 +105,9 @@ export class SaleService {
       const company = await tx.company.findFirstOrThrow({ orderBy: { id: "asc" } });
       const cashierCap = Number(company.maxCashierDiscountPct);
       let discountTotal = 0;
+      // Pesos que el cajero descuenta por sobre su tope (sumando todas las líneas): solo
+      // pasan con una autorización de encargado que los cubra.
+      let excess = 0;
       for (const line of lines) {
         const variant = variants.find(v => v.id === line.variantId);
         if (!variant?.isActive || !variant.product.isActive || variant.variantGroupId !== line.variantGroupId ||
@@ -116,9 +119,7 @@ export class SaleService {
         if (!Number.isInteger(discount) || discount < 0 || discount > gross) throw new SaleConflictError('Descuento de línea inválido');
         if (line.subtotal !== gross - discount) throw new SaleConflictError('Subtotal de línea inválido');
         // Tolerancia de redondeo: el descuento al total se reparte por línea en pesos enteros.
-        if (discount > 0 && actor.role === 'CASHIER' && discount > Math.ceil(gross * cashierCap / 100)) {
-          throw new SaleConflictError(`El descuento supera el máximo permitido para cajeros (${cashierCap}% por producto). Pide autorización a un encargado.`);
-        }
+        if (actor.role === 'CASHIER') excess += Math.max(0, discount - Math.ceil(gross * cashierCap / 100));
         discountTotal += discount;
         if (line.priceSource === 'MANUAL') {
           if (actor.role === 'CASHIER') throw new SaleConflictError('Un precio manual requiere administrador o encargado');
@@ -135,6 +136,22 @@ export class SaleService {
       }
       const reason = discountReason?.trim();
       if (discountTotal > 0 && !reason) throw new SaleConflictError('Indica el motivo del descuento');
+      let approval: { id: string; approverId: string } | null = null;
+      if (excess > 0) {
+        if (!discountApprovalId) {
+          throw new SaleConflictError(`El descuento supera el máximo permitido para cajeros (${cashierCap}% por producto). Pide autorización a un encargado.`);
+        }
+        // Se reclama dentro de la transacción: un solo uso, del mismo cajero y local, vigente
+        // y que cubra el exceso. Si la venta falla después, la autorización queda libre.
+        const claimed = await tx.discountApproval.updateMany({
+          where: { id: discountApprovalId, cashierId: createdBy, branchId, usedAt: null, expiresAt: { gt: new Date() }, maxExcess: { gte: excess } },
+          data: { usedAt: new Date() },
+        });
+        if (claimed.count === 0) {
+          throw new SaleConflictError('La autorización del descuento venció, ya se usó o no cubre este descuento. Pide autorización de nuevo.');
+        }
+        approval = await tx.discountApproval.findUniqueOrThrow({ where: { id: discountApprovalId }, select: { id: true, approverId: true } });
+      }
       const total = Math.round(lines.reduce((sum, l) => sum + l.subtotal, 0));
       const paid = Math.round(payments.reduce((sum, p) => sum + p.amount, 0));
       if (paid !== total) throw new SaleConflictError(`Los pagos (${paid}) no cuadran con el total de la venta (${total})`);
@@ -172,6 +189,8 @@ export class SaleService {
         },
       });
 
+      if (approval) await tx.discountApproval.update({ where: { id: approval.id }, data: { salesDocumentId: document.id } });
+
       await tx.inventoryMovement.create({
         data: {
           branchId, type: "SALE", referenceId: document.id, referenceType: "SalesDocument", createdBy,
@@ -207,7 +226,8 @@ export class SaleService {
       if (discountTotal > 0) {
         // Registro aparte para poder filtrar los descuentos en Auditoría.
         await AuditService.log(tx, { userId: createdBy, action: 'SALE_DISCOUNT', entityType: 'SalesDocument', entityId: document.id,
-          afterData: { branchId, discountTotal, reason, total, lines: lines.filter(l => (l.discountAmount ?? 0) > 0)
+          afterData: { branchId, discountTotal, reason, total, approvedBy: approval?.approverId ?? null, approvalId: approval?.id ?? null,
+            lines: lines.filter(l => (l.discountAmount ?? 0) > 0)
             .map(l => ({ variantId: l.variantId, gross: Math.round(l.unitPrice * l.quantity), discount: l.discountAmount })) } });
       }
 

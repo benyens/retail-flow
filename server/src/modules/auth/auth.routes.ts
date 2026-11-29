@@ -28,7 +28,7 @@ export const TOKEN_TTL = "12h";
 /** Tope desde el login original: pasado esto hay que volver a ingresar la contraseña. */
 export const MAX_SESSION_SECONDS = 7 * 24 * 60 * 60;
 
-const DUMMY_HASH = bcrypt.hashSync("retail-flow-dummy-password", BCRYPT_COST);
+export const DUMMY_HASH = bcrypt.hashSync("retail-flow-dummy-password", BCRYPT_COST);
 const INVALID = { error: "INVALID_CREDENTIALS", message: "Correo o contraseña incorrectos" };
 
 export async function authRoutes(fastify: FastifyInstance) {

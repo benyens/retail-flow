@@ -165,10 +165,16 @@ export interface ApiClient {
     lines: Omit<SalesLine, 'id' | 'salesDocumentId'>[],
     payments: Omit<Payment, 'id' | 'salesDocumentId' | 'cashSessionId' | 'createdAt'>[],
     /** Obligatorio si alguna línea lleva descuento. */
-    discountReason?: string
+    discountReason?: string,
+    /** Autorización de encargado cuando el cajero supera su tope de descuento. */
+    discountApprovalId?: string
   ): Promise<{ document: SalesDocument; dteRequest: DTERequest }>;
   /** Tope de descuento de cajeros y otros ajustes del POS. */
   getPosSettings(): Promise<import('@/types').PosSettings>;
+  /** Encargados y admins del local que pueden autorizar descuentos (solo cajeros). */
+  getDiscountApprovers(branchId: string): Promise<import('@/types').DiscountApprover[]>;
+  /** El encargado escribe su contraseña en la caja; no abre sesión, solo autoriza esta venta. */
+  requestDiscountApproval(input: { branchId: string; approverId: string; password: string; maxExcess: number; reason: string }): Promise<import('@/types').DiscountApproval>;
   
   getSales(branchId: string, sessionId?: string): Promise<SalesDocument[]>;
   /** Datos para imprimir o compartir el comprobante de una venta. */

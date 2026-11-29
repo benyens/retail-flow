@@ -26,6 +26,8 @@ const createSaleSchema = z.object({
   lines: z.array(saleLineSchema).min(1),
   payments: z.array(paymentSchema).min(1),
   discountReason: z.string().trim().max(200).optional(),
+  /** Autorización de encargado (POST /discount-approvals) si el cajero supera su tope. */
+  discountApprovalId: z.string().min(1).max(64).optional(),
 });
 const voidSaleSchema = z.object({ reason: z.string().min(1) });
 const creditNoteSchema = z.object({
@@ -50,8 +52,8 @@ export async function salesRoutes(fastify: FastifyInstance) {
     const parsed = createSaleSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", issues: parsed.error.flatten() });
     try {
-      const { branchId, sessionId, customerId, docType, lines, payments, discountReason } = parsed.data;
-      const result = await service.createSale(branchId, sessionId, customerId, docType, lines, payments, request.user.sub, discountReason);
+      const { branchId, sessionId, customerId, docType, lines, payments, discountReason, discountApprovalId } = parsed.data;
+      const result = await service.createSale(branchId, sessionId, customerId, docType, lines, payments, request.user.sub, discountReason, discountApprovalId);
       return reply.status(201).send(result);
     } catch (err) { return handleError(err, reply, request); }
   });

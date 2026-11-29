@@ -14,6 +14,23 @@ export interface PosSettings {
   maxCashierDiscountPct: number;
 }
 
+/** Encargado o admin del local que puede autorizar un descuento sobre el tope del cajero. */
+export interface DiscountApprover {
+  id: string;
+  name: string;
+  role: 'ADMIN' | 'MANAGER';
+}
+
+/** Autorización de un uso para superar el tope de descuento en una venta (vence en 15 min). */
+export interface DiscountApproval {
+  id: string;
+  approverId: string;
+  approverName: string;
+  /** Pesos por sobre el tope del cajero que cubre, sumando todas las líneas. */
+  maxExcess: number;
+  expiresAt: string;
+}
+
 export interface Branch {
   id: string;
   companyId: string;

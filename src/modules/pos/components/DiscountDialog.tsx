@@ -13,7 +13,7 @@ import { cn } from "@/lib/utils";
  * tope del cajero antes de aplicarlas.
  */
 export default function DiscountDialog({
-  open, onOpenChange, title, base, current, reason, capPct, onApply, onRemove, validate,
+  open, onOpenChange, title, base, current, reason, capPct, onApply, onRemove, validate, onRequestApproval,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -27,11 +27,14 @@ export default function DiscountDialog({
   onApply: (rule: DiscountRule, reason: string) => void;
   onRemove: () => void;
   validate?: (rule: DiscountRule) => string | null;
+  /** Si `validate` rechaza por el tope, ofrece pedir autorización a un encargado. */
+  onRequestApproval?: (rule: DiscountRule, reason: string) => void;
 }) {
   const [type, setType] = useState<DiscountRule["type"]>("percent");
   const [value, setValue] = useState("");
   const [why, setWhy] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [overCap, setOverCap] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -39,7 +42,10 @@ export default function DiscountDialog({
     setValue(current ? String(current.value) : "");
     setWhy(reason);
     setError(null);
+    setOverCap(false);
   }, [open, current, reason]);
+  // Si cambia el monto, el aviso del tope ya no corresponde.
+  useEffect(() => setOverCap(false), [type, value]);
 
   const num = Number(value.replace(",", "."));
   const valid = value.trim() !== "" && Number.isFinite(num) && num > 0 && (type === "amount" || num <= 100);
@@ -51,7 +57,7 @@ export default function DiscountDialog({
     if (!valid) return setError(type === "percent" ? "Ingresa un porcentaje entre 0 y 100." : "Ingresa un monto mayor a 0.");
     if (!why.trim()) return setError("Indica el motivo del descuento.");
     const problem = validate?.(rule);
-    if (problem) return setError(problem);
+    if (problem) { setOverCap(!!onRequestApproval); return setError(problem); }
     onApply(rule, why.trim());
   };
 
@@ -62,7 +68,7 @@ export default function DiscountDialog({
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             <DialogDescription>
-              Sobre {formatCurrency(base)}.{capPct != null && <> Como cajero puedes descontar hasta <strong>{capPct}%</strong> por producto.</>}
+              Sobre {formatCurrency(base)}.{capPct != null && <> Como cajero puedes descontar hasta <strong>{capPct}%</strong> por producto; más que eso lo autoriza un encargado.</>}
             </DialogDescription>
           </DialogHeader>
           <div role="radiogroup" aria-label="Tipo de descuento" className="inline-flex rounded-lg border p-0.5 bg-muted/40">
@@ -87,6 +93,14 @@ export default function DiscountDialog({
             Descuento <strong>−{formatCurrency(amount)}</strong> · queda en <strong>{formatCurrency(base - amount)}</strong>
           </div>
           {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+          {overCap && onRequestApproval && (
+            <Button type="button" variant="secondary" className="w-full" onClick={() => {
+              if (!why.trim()) return setError("Indica el motivo del descuento.");
+              onRequestApproval(rule, why.trim());
+            }}>
+              Pedir autorización a un encargado
+            </Button>
+          )}
           <DialogFooter className="gap-2 sm:gap-0">
             {current && <Button type="button" variant="ghost" className="sm:mr-auto" onClick={onRemove}>Quitar descuento</Button>}
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>

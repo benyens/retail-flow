@@ -840,6 +840,19 @@ export class MockApiClient implements ApiClient {
   }
 
   async getPosSettings() { return { maxCashierDiscountPct: this.company.maxCashierDiscountPct ?? 5 }; }
+  async getDiscountApprovers(_branchId: string): Promise<import('@/types').DiscountApprover[]> {
+    await delay(100);
+    return mockState.users.filter(u => u.isActive && (u.role === 'ADMIN' || u.role === 'MANAGER'))
+      .map(u => ({ id: u.id, name: u.name, role: u.role as 'ADMIN' | 'MANAGER' }));
+  }
+  async requestDiscountApproval(input: { branchId: string; approverId: string; password: string; maxExcess: number; reason: string }): Promise<import('@/types').DiscountApproval> {
+    await delay(200);
+    const user = mockState.users.find(u => u.id === input.approverId);
+    if (!user || (user.role !== 'ADMIN' && user.role !== 'MANAGER') || user.password !== input.password) {
+      throw new Error('Contraseña incorrecta, o esa persona no puede autorizar descuentos en este local');
+    }
+    return { id: generateId(), approverId: user.id, approverName: user.name, maxExcess: input.maxExcess, expiresAt: new Date(Date.now() + 15 * 60_000).toISOString() };
+  }
 
   async getProfitReport(filters: { branchId?: string; from: string; to: string; groupBy: import('@/types').ProfitGroupBy }): Promise<import('@/types').ProfitReport> {
     await delay(200);
@@ -974,7 +987,8 @@ export class MockApiClient implements ApiClient {
     docType: DocumentType,
     lines: Omit<SalesLine, 'id' | 'salesDocumentId'>[],
     payments: Omit<Payment, 'id' | 'salesDocumentId' | 'cashSessionId' | 'createdAt'>[],
-    discountReason?: string
+    discountReason?: string,
+    _discountApprovalId?: string
   ): Promise<{ document: SalesDocument; dteRequest: DTERequest }> {
     await delay(500);
     const discountTotal = lines.reduce((acc, l) => acc + (l.discountAmount ?? 0), 0);

@@ -1,4 +1,5 @@
 import { countRoutes } from "./modules/stock/count.routes.js";
+import { discountApprovalRoutes } from "./modules/sales/discount-approval.routes.js";
 import { transferRoutes } from "./modules/stock/transfer.routes.js";
 import { organizationRoutes } from "./modules/organization/organization.routes.js";
 import Fastify from "fastify";
@@ -103,6 +104,7 @@ export async function buildApp() {
   await app.register(organizationRoutes);
   await app.register(transferRoutes);
   await app.register(countRoutes);
+  await app.register(discountApprovalRoutes);
 
   app.get("/health", async () => ({ status: "ok" }));
 

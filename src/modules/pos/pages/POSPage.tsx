@@ -54,7 +54,9 @@ import { CustomerDialog } from "@/modules/pos/components/CustomerDialog";
 import BarcodeScanButton from "@/components/BarcodeScanButton";
 import { PriceEditDialog } from "@/modules/pos/components/PriceEditDialog";
 import DiscountDialog from "@/modules/pos/components/DiscountDialog";
-import { applyDiscounts, exceedsCashierCap, type DiscountRule } from "@/utils/discounts";
+import ApprovalDialog from "@/modules/pos/components/ApprovalDialog";
+import { applyDiscounts, cashierExcess, exceedsCashierCap, type DiscountRule } from "@/utils/discounts";
+import type { DiscountApproval } from "@/types";
 import { CashCloseDialog } from "@/modules/cash/components/CashCloseDialog";
 import { CustomerEditDialog } from "@/modules/pos/components/CustomerEditDialog";
 import { CashMovementDialog } from "@/modules/cash/components/CashMovementDialog";
@@ -127,29 +129,71 @@ export default function POSPage() {
   const [discountReason, setDiscountReason] = useState("");
   const [discountTarget, setDiscountTarget] = useState<{ kind: "line"; variantId: string } | { kind: "cart" } | null>(null);
   const [cashierCapPct, setCashierCapPct] = useState<number>(0);
+  // Autorización de encargado para esta venta (cajero que supera su tope de descuento).
+  const [approval, setApproval] = useState<DiscountApproval | null>(null);
+  const [approvalRequest, setApprovalRequest] = useState<{ summary: string; excess: number; reason: string; apply?: () => void; thenPay?: boolean } | null>(null);
   const cart = useMemo(() => applyDiscounts(baseCart, lineDiscounts, cartDiscount), [baseCart, lineDiscounts, cartDiscount]);
   const clearCart = () => {
     setCart(emptyCart);
     setLineDiscounts({});
     setCartDiscount(null);
     setDiscountReason("");
+    setApproval(null);
   };
   // Tope de descuento: solo el cajero tiene; encargado y admin no (null = sin tope).
   const discountCap = auth.user?.role === "CASHIER" ? cashierCapPct : null;
   useEffect(() => {
     apiClient.getPosSettings().then((s) => setCashierCapPct(s.maxCashierDiscountPct)).catch(() => setCashierCapPct(0));
   }, []);
-  /** Error si la regla dejaría algún producto sobre el tope del cajero. */
-  const validateDiscount = (target: { kind: "line"; variantId: string } | { kind: "cart" }, rule: DiscountRule) => {
+  /** ¿La autorización vigente cubre este exceso? Con medio minuto de margen antes de que venza. */
+  const approvalCovers = (excess: number) =>
+    excess === 0 || (!!approval && approval.maxExcess >= excess && Date.parse(approval.expiresAt) - Date.now() > 30_000);
+  type DiscountTarget = { kind: "line"; variantId: string } | { kind: "cart" };
+  const priceWith = (target: DiscountTarget, rule: DiscountRule) => applyDiscounts(
+    baseCart,
+    target.kind === "line" ? { ...lineDiscounts, [target.variantId]: rule } : lineDiscounts,
+    target.kind === "cart" ? rule : cartDiscount,
+  );
+  /** Error si la regla deja al cajero sobre su tope sin una autorización que lo cubra. */
+  const validateDiscount = (target: DiscountTarget, rule: DiscountRule) => {
     if (discountCap == null) return null;
-    const priced = applyDiscounts(
-      baseCart,
-      target.kind === "line" ? { ...lineDiscounts, [target.variantId]: rule } : lineDiscounts,
-      target.kind === "cart" ? rule : cartDiscount,
-    );
+    const priced = priceWith(target, rule);
+    if (approvalCovers(cashierExcess(priced, discountCap))) return null;
     const bad = exceedsCashierCap(priced, discountCap);
-    return bad ? `Supera tu tope de ${discountCap}% en ${bad.variant.product?.name ?? bad.variant.name}. Pide a un encargado que aplique este descuento.` : null;
+    return `Supera tu tope de ${discountCap}%${bad ? ` en ${bad.variant.product?.name ?? bad.variant.name}` : ""}.`;
   };
+  const applyDiscountRule = (target: DiscountTarget, rule: DiscountRule, why: string) => {
+    if (target.kind === "cart") setCartDiscount(rule);
+    else setLineDiscounts((prev) => ({ ...prev, [target.variantId]: rule }));
+    setDiscountReason(why);
+  };
+  /** Cierra el diálogo de descuento y pide al encargado que autorice esa regla. */
+  const requestApprovalFor = (target: DiscountTarget, rule: DiscountRule, why: string) => {
+    if (discountCap == null) return;
+    const priced = priceWith(target, rule);
+    const name = target.kind === "cart" ? "" : (() => {
+      const l = cart.lines.find((x) => x.variantId === target.variantId);
+      return l?.variant.product?.name ?? l?.variant.name ?? "el producto";
+    })();
+    const amount = rule.type === "percent" ? `${rule.value}%` : formatCurrency(rule.value);
+    setDiscountTarget(null);
+    setApprovalRequest({
+      summary: `Descuento de ${amount} ${target.kind === "cart" ? "al total" : `en ${name}`} (la venta queda con −${formatCurrency(priced.discountTotal)} en descuentos)`,
+      excess: cashierExcess(priced, discountCap), reason: why, apply: () => applyDiscountRule(target, rule, why),
+    });
+  };
+  /** Pagar: si los descuentos superan el tope sin autorización vigente, primero se pide. */
+  const startPayment = () => {
+    if (cart.lines.length === 0) return;
+    const excess = discountCap == null ? 0 : cashierExcess(cart, discountCap);
+    if (!approvalCovers(excess)) {
+      setApprovalRequest({ summary: `Los descuentos de esta venta suman −${formatCurrency(cart.discountTotal)}`, excess, reason: discountReason, thenPay: true });
+      return;
+    }
+    setPaymentOpen(true);
+  };
+  const startPaymentRef = useRef(startPayment);
+  startPaymentRef.current = startPayment;
   const discountBase = !discountTarget ? 0
     : discountTarget.kind === "line" ? cart.lines.find((l) => l.variantId === discountTarget.variantId)?.gross ?? 0
     : applyDiscounts(baseCart, lineDiscounts, null).total;
@@ -498,9 +542,7 @@ export default function POSPage() {
       // F4: pagar
       if (e.key === "F4") {
         e.preventDefault();
-        if (cart.lines.length > 0) {
-          setPaymentOpen(true);
-        }
+        startPaymentRef.current();
         return;
       }
 
@@ -763,10 +805,11 @@ export default function POSPage() {
       0
     );
 
-    // Un cambio de precio o cantidad después del descuento puede dejarlo sobre el tope.
-    const overCap = discountCap == null ? null : exceedsCashierCap(cart, discountCap);
-    if (overCap) {
-      toast.error(`El descuento de ${overCap.variant.product?.name ?? overCap.variant.name} supera tu tope de ${discountCap}%. Ajústalo antes de cobrar.`);
+    // Un cambio de cantidad después del descuento puede dejarlo sobre el tope (o vencer la
+    // autorización): se vuelve a pedir antes de registrar la venta.
+    const excess = discountCap == null ? 0 : cashierExcess(cart, discountCap);
+    if (!approvalCovers(excess)) {
+      setApprovalRequest({ summary: `Los descuentos de esta venta suman −${formatCurrency(cart.discountTotal)}`, excess, reason: discountReason, thenPay: true });
       return;
     }
     if (totalPaid + 0.0001 < cart.total) {
@@ -804,7 +847,8 @@ export default function POSPage() {
         docType,
         lines,
         payments,
-        cart.discountTotal > 0 ? discountReason : undefined
+        cart.discountTotal > 0 ? discountReason : undefined,
+        excess > 0 ? approval?.id : undefined
       );
 
       toast.success("Venta registrada correctamente", {
@@ -815,6 +859,8 @@ export default function POSPage() {
       setMobilePanel("products");
     } catch (e) {
       console.error(e);
+      // Autorización vencida o usada: la próxima vez que cobre se pide de nuevo.
+      if (e instanceof Error && /autorizaci/i.test(e.message)) setApproval(null);
       toast.error(e instanceof Error ? `No se pudo registrar la venta: ${e.message}` : "No se pudo registrar la venta");
     }
   };
@@ -1351,7 +1397,7 @@ export default function POSPage() {
           <div className="p-3 md:p-4 border-t space-y-1.5 md:space-y-2 tabular-nums">
             {cart.discountTotal > 0 && (
               <div className="flex justify-between text-sm text-success">
-                <span className="truncate">Descuentos{discountReason ? ` · ${discountReason}` : ""}</span>
+                <span className="truncate">Descuentos{discountReason ? ` · ${discountReason}` : ""}{approval && discountCap != null && cashierExcess(cart, discountCap) > 0 ? ` · autorizó ${approval.approverName}` : ""}</span>
                 <span>−{formatCurrency(cart.discountTotal)}</span>
               </div>
             )}
@@ -1389,7 +1435,7 @@ export default function POSPage() {
             </Button>
             <Button
               className="flex-1 h-14 text-lg pos-button-success"
-              onClick={() => setPaymentOpen(true)}
+              onClick={startPayment}
               disabled={cart.lines.length === 0}
             >
               Pagar
@@ -1432,11 +1478,10 @@ export default function POSPage() {
         reason={discountReason}
         capPct={discountCap}
         validate={(rule) => (discountTarget ? validateDiscount(discountTarget, rule) : null)}
+        onRequestApproval={discountCap == null ? undefined : (rule, why) => { if (discountTarget) requestApprovalFor(discountTarget, rule, why); }}
         onApply={(rule, why) => {
           if (!discountTarget) return;
-          if (discountTarget.kind === "cart") setCartDiscount(rule);
-          else setLineDiscounts((prev) => ({ ...prev, [discountTarget.variantId]: rule }));
-          setDiscountReason(why);
+          applyDiscountRule(discountTarget, rule, why);
           setDiscountTarget(null);
         }}
         onRemove={() => {
@@ -1446,6 +1491,26 @@ export default function POSPage() {
           setDiscountTarget(null);
         }}
       />
+
+      {selectedCashRegister && discountCap != null && (
+        <ApprovalDialog
+          open={approvalRequest !== null}
+          onOpenChange={(o) => { if (!o) setApprovalRequest(null); }}
+          branchId={selectedCashRegister.branchId}
+          summary={approvalRequest?.summary ?? ""}
+          excess={approvalRequest?.excess ?? 0}
+          capPct={discountCap}
+          reason={approvalRequest?.reason ?? ""}
+          onApproved={(a) => {
+            const req = approvalRequest;
+            setApproval(a);
+            setApprovalRequest(null);
+            req?.apply?.();
+            toast.success(`Descuento autorizado por ${a.approverName}`);
+            if (req?.thenPay) setPaymentOpen(true);
+          }}
+        />
+      )}
 
       <PaymentDialog
         open={isPaymentOpen}
