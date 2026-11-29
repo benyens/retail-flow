@@ -91,8 +91,8 @@ export class MockApiClient implements ApiClient {
         weekNet: parts[i].weekNet, openRegisters: parts[i].openSessions.length, lowStockCount: parts[i].lowStockCount })) };
   }
 
-  private company = { id: 'mock-company', name: 'Comercial Demo SpA', rut: '76.123.456-7', address: 'Av. Siempre Viva 123' };
-  async getCompany() { await delay(100); return { ...this.company }; }
+  private company: import('@/types').Company = { id: 'mock-company', name: 'Comercial Demo SpA', rut: '76.123.456-7', address: 'Av. Siempre Viva 123', maxCashierDiscountPct: 5 };
+  async getCompany(): Promise<import('@/types').Company> { await delay(100); return { ...this.company }; }
   async updateCompany(patch: Partial<Omit<import('@/types').Company, 'id'>>) { await delay(150); Object.assign(this.company, patch); return { ...this.company }; }
   async listAllBranches(): Promise<import('@/types').BranchWithRegisters[]> {
     await delay(150);
@@ -725,6 +725,149 @@ export class MockApiClient implements ApiClient {
     return mockState.stock.filter(s => s.branchId === branchId);
   }
 
+  // ---- Traslados (modo de prueba: en memoria, sin validar permisos) ----
+  private transfers: import('@/types').StockTransfer[] = [];
+  private counts: import('@/types').StockCount[] = [];
+  private bump(branchId: string, variantId: string, qty: number) {
+    let row = mockState.stock.find(s => s.branchId === branchId && s.variantId === variantId);
+    if (!row) { row = { branchId, variantId, quantity: 0, lastUpdated: new Date().toISOString() }; mockState.stock.push(row); }
+    row.quantity += qty;
+    row.lastUpdated = new Date().toISOString();
+    return row.quantity;
+  }
+  private variantLabel(variantId: string) {
+    const v = getAllVariantsWithProducts().find(x => x.id === variantId);
+    return { name: v ? (v.name && v.name !== 'Única' ? `${v.product.name} · ${v.name}` : v.product.name) : variantId, sku: v?.sku ?? '', barcode: v?.barcode };
+  }
+  async getTransferDestinations() { await delay(100); return BRANCHES.filter(b => b.isActive).map(b => ({ id: b.id, name: b.name })); }
+  async getStockTransfers(branchId: string, status?: import('@/types').StockTransferStatus) {
+    await delay(150);
+    return this.transfers.filter(t => (t.fromBranchId === branchId || t.toBranchId === branchId) && (!status || t.status === status));
+  }
+  async createStockTransfer(input: { fromBranchId: string; toBranchId: string; notes?: string; lines: { variantId: string; quantity: number }[] }) {
+    await delay(200);
+    if (input.fromBranchId === input.toBranchId) throw new Error('El origen y el destino deben ser distintos');
+    for (const l of input.lines) {
+      const have = mockState.stock.find(s => s.branchId === input.fromBranchId && s.variantId === l.variantId)?.quantity ?? 0;
+      if (have < l.quantity) throw new Error(`Stock insuficiente de ${this.variantLabel(l.variantId).name}`);
+    }
+    input.lines.forEach(l => this.bump(input.fromBranchId, l.variantId, -l.quantity));
+    const t: import('@/types').StockTransfer = {
+      id: generateId(), number: this.transfers.length + 1, status: 'IN_TRANSIT', notes: input.notes,
+      fromBranchId: input.fromBranchId, fromBranchName: BRANCHES.find(b => b.id === input.fromBranchId)?.name ?? '',
+      toBranchId: input.toBranchId, toBranchName: BRANCHES.find(b => b.id === input.toBranchId)?.name ?? '',
+      createdAt: new Date().toISOString(), createdBy: this.currentUserId ?? '', createdByName: '',
+      lines: input.lines.map(l => ({ id: generateId(), variantId: l.variantId, ...this.variantLabel(l.variantId), quantity: l.quantity, receivedQuantity: null })),
+    };
+    this.transfers.unshift(t);
+    return t;
+  }
+  async receiveStockTransfer(id: string, lines?: { lineId: string; receivedQuantity: number }[]) {
+    await delay(200);
+    const t = this.transfers.find(x => x.id === id);
+    if (!t || t.status !== 'IN_TRANSIT') throw new Error('El traslado ya fue recibido o anulado');
+    for (const l of t.lines) {
+      l.receivedQuantity = lines?.find(x => x.lineId === l.id)?.receivedQuantity ?? l.quantity;
+      if (l.receivedQuantity > 0) this.bump(t.toBranchId, l.variantId, l.receivedQuantity);
+    }
+    t.status = 'RECEIVED'; t.closedAt = new Date().toISOString();
+    return t;
+  }
+  async cancelStockTransfer(id: string) {
+    await delay(200);
+    const t = this.transfers.find(x => x.id === id);
+    if (!t || t.status !== 'IN_TRANSIT') throw new Error('Solo se puede anular un traslado en tránsito');
+    t.lines.forEach(l => this.bump(t.fromBranchId, l.variantId, l.quantity));
+    t.status = 'CANCELLED'; t.closedAt = new Date().toISOString();
+    return t;
+  }
+
+  // ---- Toma de inventario (modo de prueba) ----
+  async getStockCounts(branchId: string) {
+    await delay(150);
+    return this.counts.filter(c => c.branchId === branchId).map(({ lines, ...c }) => ({ ...c, lineCount: lines.length }));
+  }
+  async createStockCount(branchId: string, notes?: string) {
+    await delay(150);
+    if (this.counts.some(c => c.branchId === branchId && c.status === 'OPEN')) throw new Error('Ya hay un conteo abierto en esta sucursal');
+    const c: import('@/types').StockCount = { id: generateId(), number: this.counts.length + 1, branchId, status: 'OPEN', notes,
+      createdAt: new Date().toISOString(), createdByName: '', lineCount: 0, lines: [] };
+    this.counts.unshift(c);
+    return c;
+  }
+  async getStockCount(id: string) {
+    await delay(100);
+    const c = this.counts.find(x => x.id === id);
+    if (!c) throw new Error('Conteo no encontrado');
+    for (const l of c.lines) l.currentQuantity = mockState.stock.find(s => s.branchId === c.branchId && s.variantId === l.variantId)?.quantity ?? 0;
+    return { ...c, lineCount: c.lines.length };
+  }
+  async setStockCountLine(id: string, variantId: string, quantity: number, mode: 'add' | 'set') {
+    const c = this.counts.find(x => x.id === id);
+    if (!c || c.status !== 'OPEN') throw new Error('Este conteo ya fue aplicado o anulado');
+    const system = mockState.stock.find(s => s.branchId === c.branchId && s.variantId === variantId)?.quantity ?? 0;
+    let line = c.lines.find(l => l.variantId === variantId);
+    const v = getAllVariantsWithProducts().find(x => x.id === variantId);
+    if (!line) {
+      line = { variantId, ...this.variantLabel(variantId), countedQuantity: 0, systemQuantity: system, currentQuantity: system,
+        difference: 0, unitCost: v?.lastPurchaseCost ?? null, differenceValue: null, countedAt: '' };
+      c.lines.unshift(line);
+    }
+    line.countedQuantity = mode === 'add' ? line.countedQuantity + quantity : quantity;
+    line.systemQuantity = system;
+    line.difference = line.countedQuantity - system;
+    line.differenceValue = line.unitCost == null ? null : Math.round(line.difference * line.unitCost);
+    line.countedAt = new Date().toISOString();
+    return this.getStockCount(id);
+  }
+  async removeStockCountLine(id: string, variantId: string) {
+    const c = this.counts.find(x => x.id === id);
+    if (c) c.lines = c.lines.filter(l => l.variantId !== variantId);
+    return this.getStockCount(id);
+  }
+  async applyStockCount(id: string) {
+    const c = this.counts.find(x => x.id === id);
+    if (!c || c.status !== 'OPEN') throw new Error('Este conteo ya fue aplicado o anulado');
+    c.lines.forEach(l => { if (l.difference) this.bump(c.branchId, l.variantId, l.difference); });
+    c.status = 'APPLIED'; c.closedAt = new Date().toISOString();
+    return this.getStockCount(id);
+  }
+  async cancelStockCount(id: string) {
+    const c = this.counts.find(x => x.id === id);
+    if (!c || c.status !== 'OPEN') throw new Error('Solo se puede anular un conteo abierto');
+    c.status = 'CANCELLED'; c.closedAt = new Date().toISOString();
+    return this.getStockCount(id);
+  }
+
+  async getPosSettings() { return { maxCashierDiscountPct: this.company.maxCashierDiscountPct ?? 5 }; }
+
+  async getProfitReport(filters: { branchId?: string; from: string; to: string; groupBy: import('@/types').ProfitGroupBy }): Promise<import('@/types').ProfitReport> {
+    await delay(200);
+    const docs = mockState.salesDocuments.filter(d => d.status === 'ISSUED' && (!filters.branchId || d.branchId === filters.branchId)
+      && d.createdAt.slice(0, 10) >= filters.from && d.createdAt.slice(0, 10) <= filters.to);
+    const rows = new Map<string, import('@/types').ProfitRow>();
+    for (const d of docs) {
+      const sign = d.docType === 'CREDIT_NOTE' ? -1 : 1;
+      for (const l of mockState.salesLines.filter(x => x.salesDocumentId === d.id)) {
+        const v = getAllVariantsWithProducts().find(x => x.id === l.variantId);
+        const key = filters.groupBy === 'branch' ? d.branchId : filters.groupBy === 'category' ? (v?.product.category ?? 'Sin categoría') : l.variantId;
+        const label = filters.groupBy === 'branch' ? (BRANCHES.find(b => b.id === d.branchId)?.name ?? key) : filters.groupBy === 'category' ? key : this.variantLabel(l.variantId).name;
+        const row = rows.get(key) ?? { key, label, units: 0, netRevenue: 0, cost: 0, profit: 0, marginPct: null, netRevenueWithoutCost: 0, costEstimated: true };
+        row.units += sign * l.quantity;
+        row.netRevenue += Math.round(sign * l.subtotal / 1.19);
+        row.cost += Math.round(sign * l.quantity * (v?.lastPurchaseCost ?? 0));
+        row.profit = row.netRevenue - row.cost;
+        row.marginPct = row.netRevenue > 0 ? Math.round(row.profit / row.netRevenue * 1000) / 10 : null;
+        rows.set(key, row);
+      }
+    }
+    const list = [...rows.values()].sort((a, b) => b.profit - a.profit);
+    const totals = list.reduce((t, r) => ({ ...t, units: t.units + r.units, netRevenue: t.netRevenue + r.netRevenue, cost: t.cost + r.cost, profit: t.profit + r.profit }),
+      { units: 0, netRevenue: 0, cost: 0, profit: 0, marginPct: null as number | null, netRevenueWithoutCost: 0, costEstimated: true });
+    totals.marginPct = totals.netRevenue > 0 ? Math.round(totals.profit / totals.netRevenue * 1000) / 10 : null;
+    return { from: filters.from, to: filters.to, groupBy: filters.groupBy, totals, rows: list };
+  }
+
   async setMinStock(branchId: string, variantId: string, minQuantity: number | null): Promise<Stock> {
     await delay(200);
     let row = mockState.stock.find(s => s.branchId === branchId && s.variantId === variantId);
@@ -830,16 +973,19 @@ export class MockApiClient implements ApiClient {
     customerId: string | null,
     docType: DocumentType,
     lines: Omit<SalesLine, 'id' | 'salesDocumentId'>[],
-    payments: Omit<Payment, 'id' | 'salesDocumentId' | 'cashSessionId' | 'createdAt'>[]
+    payments: Omit<Payment, 'id' | 'salesDocumentId' | 'cashSessionId' | 'createdAt'>[],
+    discountReason?: string
   ): Promise<{ document: SalesDocument; dteRequest: DTERequest }> {
     await delay(500);
+    const discountTotal = lines.reduce((acc, l) => acc + (l.discountAmount ?? 0), 0);
+    if (discountTotal > 0 && !discountReason?.trim()) throw new Error('Indica el motivo del descuento');
 
     const session = mockState.cashSessions.find(s => s.id === sessionId);
     if (!session || session.status !== 'OPEN') {
       throw new Error('No hay sesión de caja abierta');
     }
     const total = lines.reduce(
-          (acc, l) => acc + l.unitPrice * l.quantity,
+          (acc, l) => acc + l.subtotal,
           0
         );
 
@@ -856,6 +1002,8 @@ export class MockApiClient implements ApiClient {
       subtotal,
       tax,
       total,
+      discountTotal,
+      discountReason: discountTotal > 0 ? discountReason?.trim() : undefined,
       createdAt: new Date().toISOString(),
       createdBy: this.currentUserId || 'user-1',
     };

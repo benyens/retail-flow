@@ -5,6 +5,13 @@ export interface Company {
   name: string;
   rut: string;
   address: string;
+  /** Descuento máximo (%) por producto para cajeros; encargado y admin sin tope. */
+  maxCashierDiscountPct?: number;
+}
+
+/** Ajustes que el POS necesita (cualquier usuario). */
+export interface PosSettings {
+  maxCashierDiscountPct: number;
 }
 
 export interface Branch {
@@ -15,13 +22,6 @@ export interface Branch {
   isActive: boolean;
   /** Lista de precios de venta del local; null = la lista por defecto. */
   priceListId?: string | null;
-}
-
-export interface Company {
-  id: string;
-  name: string;
-  rut: string;
-  address: string;
 }
 
 export interface BranchWithRegisters extends Branch {
@@ -202,6 +202,8 @@ export interface SalesReport {
   refunds: number;
   netSales: number;
   transactions: number;
+  /** Descuentos dados en ventas del período (IVA incluido). */
+  discounts?: number;
   byPaymentMethod: Record<PaymentMethod, number>;
 }
 
@@ -212,7 +214,7 @@ export interface Receipt {
   cashierName: string;
   customer: { name: string; rut: string } | null;
   document: SalesDocument;
-  lines: { name: string; sku: string; quantity: number; unitPrice: number; subtotal: number; priceSource: PriceSource }[];
+  lines: { name: string; sku: string; quantity: number; unitPrice: number; subtotal: number; priceSource: PriceSource; discountAmount?: number }[];
   payments: Payment[];
   /** Total pagado en efectivo (para calcular vuelto si se ingresó más). */
   cashPaid: number;
@@ -235,6 +237,8 @@ export interface Dashboard {
   openSessions: OpenCashSession[];
   lowStock: { branchId: string; branchName: string; variantId: string; name: string; sku: string; quantity: number; minQuantity: number }[];
   lowStockCount: number;
+  /** Traslados enviados a estas sucursales que aún no se reciben. */
+  incomingTransfers?: number;
 }
 
 /** Resumen de todas las sucursales del usuario, con una fila por sucursal. */
@@ -361,6 +365,9 @@ export interface SalesDocument {
   subtotal: number;
   tax: number;
   total: number;
+  /** Descuentos de la venta (IVA incluido); `total` ya viene descontado. */
+  discountTotal?: number;
+  discountReason?: string;
   createdAt: string;
   createdBy: string;
 }
@@ -375,6 +382,8 @@ export interface SalesLine {
   priceSource: PriceSource;
   wholesaleMinQtyApplied?: number;
   wholesaleUnitPriceApplied?: number;
+  /** Descuento de la línea en pesos: subtotal = round(unitPrice × quantity) − discountAmount. */
+  discountAmount?: number;
   subtotal: number;
 }
 
@@ -425,6 +434,8 @@ export interface CartLine {
   priceSource: PriceSource;
   wholesaleMinQtyApplied?: number;
   wholesaleUnitPriceApplied?: number;
+  /** Descuento aplicado a la línea, en pesos (IVA incluido). */
+  discountAmount?: number;
   subtotal: number;
 }
 
@@ -551,4 +562,104 @@ export interface CashSessionSummary {
   totalOtherSales: number;
   movements: CashMovement[];
   expectedCash: number;
+}
+
+// ============ Traslados entre sucursales ============
+
+export type StockTransferStatus = 'IN_TRANSIT' | 'RECEIVED' | 'CANCELLED';
+
+export interface StockTransferLine {
+  id: string;
+  variantId: string;
+  name: string;
+  sku: string;
+  quantity: number;
+  /** Lo que llegó al destino (null mientras está en tránsito). */
+  receivedQuantity: number | null;
+}
+
+export interface StockTransfer {
+  id: string;
+  number: number;
+  status: StockTransferStatus;
+  notes?: string;
+  fromBranchId: string;
+  fromBranchName: string;
+  toBranchId: string;
+  toBranchName: string;
+  createdAt: string;
+  createdBy: string;
+  createdByName: string;
+  closedAt?: string;
+  closedByName?: string;
+  lines: StockTransferLine[];
+}
+
+// ============ Toma de inventario ============
+
+export type StockCountStatus = 'OPEN' | 'APPLIED' | 'CANCELLED';
+
+export interface StockCountSummary {
+  id: string;
+  number: number;
+  branchId: string;
+  status: StockCountStatus;
+  notes?: string;
+  createdAt: string;
+  createdByName: string;
+  closedAt?: string;
+  closedByName?: string;
+  lineCount: number;
+}
+
+export interface StockCountLine {
+  variantId: string;
+  name: string;
+  sku: string;
+  barcode?: string;
+  countedQuantity: number;
+  /** Stock del sistema cuando se contó; la diferencia se calcula contra esto. */
+  systemQuantity: number;
+  currentQuantity: number;
+  difference: number;
+  unitCost: number | null;
+  differenceValue: number | null;
+  countedAt: string;
+}
+
+export interface StockCount extends StockCountSummary {
+  lines: StockCountLine[];
+}
+
+// ============ Ganancia ============
+
+export type ProfitGroupBy = 'product' | 'category' | 'branch';
+
+export interface ProfitFigures {
+  units: number;
+  /** Ventas sin IVA, ya descontadas y menos notas de crédito. */
+  netRevenue: number;
+  /** Costo neto de lo vendido. */
+  cost: number;
+  profit: number;
+  /** Margen sobre ventas netas con costo conocido; null si no hay costo. */
+  marginPct: number | null;
+  /** Ventas netas de productos sin costo registrado (no entran al margen). */
+  netRevenueWithoutCost: number;
+  /** Algún costo salió del último costo de compra actual (ventas antiguas). */
+  costEstimated: boolean;
+}
+
+export interface ProfitRow extends ProfitFigures {
+  key: string;
+  label: string;
+  sublabel?: string;
+}
+
+export interface ProfitReport {
+  from: string;
+  to: string;
+  groupBy: ProfitGroupBy;
+  totals: ProfitFigures;
+  rows: ProfitRow[];
 }

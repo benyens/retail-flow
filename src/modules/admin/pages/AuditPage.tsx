@@ -10,8 +10,12 @@ import type { AuditLog } from '@/types';
 import { formatDateTime } from '@/utils/format';
 const ACTIONS: Record<string, string> = {
   CREATE_SALE: 'Venta', VOID_SALE_INTERNAL: 'Anulación de venta', CREATE_CREDIT_NOTE: 'Nota de crédito',
+  SALE_DISCOUNT: 'Venta con descuento',
   OPEN_CASH: 'Apertura de caja', CLOSE_CASH: 'Cierre de caja', CASH_MOVEMENT: 'Movimiento de caja',
-  ADJUST_STOCK: 'Ajuste de stock', SET_PRICE: 'Cambio de precio',
+  ADJUST_STOCK: 'Ajuste de stock', SET_MIN_STOCK: 'Stock mínimo', SET_PRICE: 'Cambio de precio', REMOVE_PRICE: 'Precio quitado de una lista',
+  CREATE_STOCK_TRANSFER: 'Traslado enviado', RECEIVE_STOCK_TRANSFER: 'Traslado recibido', CANCEL_STOCK_TRANSFER: 'Traslado anulado',
+  CREATE_STOCK_COUNT: 'Conteo de inventario iniciado', APPLY_STOCK_COUNT: 'Conteo de inventario aplicado', CANCEL_STOCK_COUNT: 'Conteo de inventario anulado',
+  CREATE_PRICE_LIST: 'Lista de precios creada', UPDATE_PRICE_LIST: 'Lista de precios editada',
   CREATE_PURCHASE: 'Factura de compra', UPDATE_PURCHASE: 'Edición de factura de compra',
   CREATE_PRODUCT: 'Producto creado', CREATE_QUICK_PRODUCT: 'Producto rápido', UPDATE_PRODUCT: 'Producto editado', DELETE_PRODUCT: 'Producto eliminado',
   CREATE_VARIANT_GROUP: 'Grupo creado', UPDATE_VARIANT_GROUP: 'Grupo editado', DELETE_VARIANT_GROUP: 'Grupo eliminado',
@@ -21,6 +25,8 @@ const ACTIONS: Record<string, string> = {
   CREATE_SUPPLIER: 'Proveedor creado', UPDATE_SUPPLIER: 'Proveedor editado',
   CREATE_EMPLOYEE: 'Empleado creado', UPDATE_EMPLOYEE: 'Empleado editado',
   CREATE_CUSTOMER: 'Cliente creado', UPDATE_CUSTOMER: 'Cliente editado',
+  UPDATE_COMPANY: 'Datos de la empresa', CREATE_BRANCH: 'Local creado', UPDATE_BRANCH: 'Local editado',
+  CREATE_CASH_REGISTER: 'Caja creada', UPDATE_CASH_REGISTER: 'Caja editada',
   CHANGE_USER_ACCESS: 'Cambio de acceso de usuario', CHANGE_USER_ROLE: 'Cambio de rol',
   CHANGE_OWN_PASSWORD: 'Cambio de contraseña propia', RESET_USER_PASSWORD: 'Contraseña asignada por admin',
 };
@@ -28,7 +34,8 @@ const ENTITIES: Record<string, string> = {
   SalesDocument: 'Venta', CashSession: 'Sesión de caja', CashMovement: 'Movimiento de caja', InventoryMovement: 'Movimiento de stock',
   VariantPrice: 'Precio', PurchaseInvoice: 'Factura de compra', Product: 'Producto', VariantGroup: 'Grupo de variantes',
   Variant: 'Variante', WholesaleTier: 'Tramo mayorista', ProductCategory: 'Categoría', Supplier: 'Proveedor',
-  Employee: 'Empleado', Customer: 'Cliente', User: 'Usuario',
+  Employee: 'Empleado', Customer: 'Cliente', User: 'Usuario', StockTransfer: 'Traslado', StockCount: 'Conteo de inventario',
+  PriceList: 'Lista de precios', Company: 'Empresa', Branch: 'Local', CashRegister: 'Caja',
 };
 export default function AuditPage() {
   const [entityType, setEntityType] = useState('');

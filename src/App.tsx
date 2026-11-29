@@ -28,6 +28,9 @@ const ReceiptPage = lazy(() => import("@/pages/ReceiptPage"));
 const DashboardPage = lazy(() => import("@/modules/admin/pages/DashboardPage"));
 const OrganizationPage = lazy(() => import("@/modules/admin/pages/OrganizationPage"));
 const UsersPage = lazy(() => import("@/modules/admin/pages/UsersPage"));
+const TransfersPage = lazy(() => import("@/modules/admin/pages/TransfersPage"));
+const StockCountPage = lazy(() => import("@/modules/admin/pages/StockCountPage"));
+const ProfitPage = lazy(() => import("@/modules/admin/pages/ProfitPage"));
 
 const queryClient = new QueryClient();
 
@@ -93,10 +96,14 @@ function AppRoutes() {
         <Route path="admin/mayorista" element={<WholesalePage />} />
         <Route path="admin/ingresar-factura" element={<PurchaseEntryPage />} />
         <Route path="admin/stock" element={<StockPage />} />
+        <Route path="admin/traslados" element={<TransfersPage />} />
+        <Route path="admin/inventario" element={<StockCountPage />} />
+        <Route path="admin/inventario/:id" element={<StockCountPage />} />
         <Route path="admin/facturas" element={<PurchaseListPage />} />
         <Route path="admin/purchases" element={<Navigate to="/admin/facturas" replace />} />
         <Route path="admin/employees" element={<EmployeesPage />} />
         <Route path="admin/reports" element={<ReportsPage />} />
+        <Route path="admin/ganancia" element={<ProfitPage />} />
         </Route>
         <Route element={<AdminRoute onlyAdmin />}>
           <Route path="admin/audit" element={<AuditPage />} />

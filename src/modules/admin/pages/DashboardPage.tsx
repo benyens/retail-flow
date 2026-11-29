@@ -7,7 +7,7 @@ import { formatCurrency, formatDateTime } from "@/utils/format";
 import type { Dashboard, DashboardDay, Overview } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { AlertTriangle, ArrowRight, LayoutDashboard, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowRight, LayoutDashboard, TrendingDown, TrendingUp, Truck, Wallet } from "lucide-react";
 
 const weekday = new Intl.DateTimeFormat("es-CL", { weekday: "short", timeZone: "UTC" });
 const longDay = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
@@ -100,6 +100,15 @@ export default function DashboardPage() {
       )}
 
       {d && <>
+        {(d.incomingTransfers ?? 0) > 0 && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100">
+            <span className="flex items-center gap-2">
+              <Truck className="h-4 w-4 shrink-0" aria-hidden="true" />
+              {d.incomingTransfers === 1 ? "Hay 1 traslado" : `Hay ${d.incomingTransfers} traslados`} en camino {scope === "all" ? "a tus locales" : `a ${selectedBranch.name}`}. El stock entra cuando se confirma la recepción.
+            </span>
+            <Button asChild size="sm" variant="outline" className="bg-background"><Link to="/admin/traslados">Ver traslados<ArrowRight className="h-4 w-4 ml-1" aria-hidden="true" /></Link></Button>
+          </div>
+        )}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 [&>*]:min-w-0">
           <Card className="col-span-2 lg:col-span-1">
             <CardContent className="p-4">

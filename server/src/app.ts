@@ -1,3 +1,5 @@
+import { countRoutes } from "./modules/stock/count.routes.js";
+import { transferRoutes } from "./modules/stock/transfer.routes.js";
 import { organizationRoutes } from "./modules/organization/organization.routes.js";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -99,6 +101,8 @@ export async function buildApp() {
   await app.register(usersRoutes);
   await app.register(reportsRoutes);
   await app.register(organizationRoutes);
+  await app.register(transferRoutes);
+  await app.register(countRoutes);
 
   app.get("/health", async () => ({ status: "ok" }));
 

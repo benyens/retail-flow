@@ -123,6 +123,24 @@ export interface ApiClient {
   
   // Stock
   getStock(branchId: string): Promise<Stock[]>;
+
+  // Traslados entre sucursales (ADMIN/MANAGER)
+  getTransferDestinations(): Promise<{ id: string; name: string }[]>;
+  getStockTransfers(branchId: string, status?: import('@/types').StockTransferStatus): Promise<import('@/types').StockTransfer[]>;
+  createStockTransfer(input: { fromBranchId: string; toBranchId: string; notes?: string; lines: { variantId: string; quantity: number }[] }): Promise<import('@/types').StockTransfer>;
+  /** Sin `lines` se recibe todo lo enviado; con `lines` se registran faltantes. */
+  receiveStockTransfer(id: string, lines?: { lineId: string; receivedQuantity: number }[]): Promise<import('@/types').StockTransfer>;
+  cancelStockTransfer(id: string): Promise<import('@/types').StockTransfer>;
+
+  // Toma de inventario (ADMIN/MANAGER)
+  getStockCounts(branchId: string): Promise<import('@/types').StockCountSummary[]>;
+  createStockCount(branchId: string, notes?: string): Promise<import('@/types').StockCount>;
+  getStockCount(id: string): Promise<import('@/types').StockCount>;
+  /** `add` suma (cada escaneo +1); `set` fija la cantidad contada. */
+  setStockCountLine(id: string, variantId: string, quantity: number, mode: 'add' | 'set'): Promise<import('@/types').StockCount>;
+  removeStockCountLine(id: string, variantId: string): Promise<import('@/types').StockCount>;
+  applyStockCount(id: string): Promise<import('@/types').StockCount>;
+  cancelStockCount(id: string): Promise<import('@/types').StockCount>;
   /** Fija el stock mínimo de una variante en la sucursal (null lo quita). Solo ADMIN/MANAGER. */
   setMinStock(branchId: string, variantId: string, minQuantity: number | null): Promise<Stock>;
   getInventoryMovements(branchId: string): Promise<InventoryMovement[]>;
@@ -145,8 +163,12 @@ export interface ApiClient {
     customerId: string | null,
     docType: DocumentType,
     lines: Omit<SalesLine, 'id' | 'salesDocumentId'>[],
-    payments: Omit<Payment, 'id' | 'salesDocumentId' | 'cashSessionId' | 'createdAt'>[]
+    payments: Omit<Payment, 'id' | 'salesDocumentId' | 'cashSessionId' | 'createdAt'>[],
+    /** Obligatorio si alguna línea lleva descuento. */
+    discountReason?: string
   ): Promise<{ document: SalesDocument; dteRequest: DTERequest }>;
+  /** Tope de descuento de cajeros y otros ajustes del POS. */
+  getPosSettings(): Promise<import('@/types').PosSettings>;
   
   getSales(branchId: string, sessionId?: string): Promise<SalesDocument[]>;
   /** Datos para imprimir o compartir el comprobante de una venta. */
@@ -209,6 +231,8 @@ export interface ApiClient {
   getDashboard(branchId: string): Promise<import('@/types').Dashboard>;
   /** Todas las sucursales a las que el usuario tiene acceso (ADMIN/MANAGER). */
   getOverview(): Promise<import('@/types').Overview>;
+  /** Ganancia del período; sin branchId, todas las sucursales del usuario. */
+  getProfitReport(filters: { branchId?: string; from: string; to: string; groupBy: import('@/types').ProfitGroupBy }): Promise<import('@/types').ProfitReport>;
   getDailySalesReport(branchId: string, date: string): Promise<DailySalesReport>;
   
   // Audit

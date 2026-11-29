@@ -17,6 +17,8 @@ interface SaleLineInput {
   priceSource: "NORMAL" | "WHOLESALE" | "MANUAL";
   wholesaleMinQtyApplied?: number;
   wholesaleUnitPriceApplied?: number;
+  /** Descuento de la línea en pesos (IVA incluido); subtotal = round(unitPrice × quantity) − discountAmount. */
+  discountAmount?: number;
   subtotal: number;
 }
 
@@ -31,12 +33,14 @@ const IVA_RATE = 0.19;
 function toSalesDocumentDTO(doc: {
   id: string; branchId: string; cashSessionId: string; customerId: string | null; docType: string;
   status: string; folio: string | null; subtotal: unknown; tax: unknown; total: unknown;
+  discountTotal?: unknown; discountReason?: string | null;
   createdAt: Date; createdBy: string;
 }) {
   return {
     id: doc.id, branchId: doc.branchId, cashSessionId: doc.cashSessionId, customerId: doc.customerId ?? undefined,
     docType: doc.docType, status: doc.status, folio: doc.folio ?? undefined,
     subtotal: Number(doc.subtotal), tax: Number(doc.tax), total: Number(doc.total),
+    discountTotal: Number(doc.discountTotal ?? 0), discountReason: doc.discountReason ?? undefined,
     createdAt: doc.createdAt.toISOString(), createdBy: doc.createdBy,
   };
 }
@@ -44,12 +48,14 @@ function toSalesDocumentDTO(doc: {
 function toSalesLineDTO(line: {
   id: string; salesDocumentId: string; variantId: string; variantGroupId: string; quantity: unknown;
   unitPrice: unknown; priceSource: string; wholesaleMinQtyApplied: number | null; wholesaleUnitPriceApplied: unknown; subtotal: unknown;
+  discountAmount?: unknown;
 }) {
   return {
     id: line.id, salesDocumentId: line.salesDocumentId, variantId: line.variantId, variantGroupId: line.variantGroupId,
     quantity: Number(line.quantity), unitPrice: Number(line.unitPrice), priceSource: line.priceSource,
     wholesaleMinQtyApplied: line.wholesaleMinQtyApplied ?? undefined,
     wholesaleUnitPriceApplied: line.wholesaleUnitPriceApplied != null ? Number(line.wholesaleUnitPriceApplied) : undefined,
+    discountAmount: Number(line.discountAmount ?? 0),
     subtotal: Number(line.subtotal),
   };
 }
@@ -78,7 +84,7 @@ export class SaleService {
 
   async createSale(
     branchId: string, sessionId: string, customerId: string | null, docType: "BOLETA" | "FACTURA",
-    lines: SaleLineInput[], payments: PaymentInput[], createdBy: string,
+    lines: SaleLineInput[], payments: PaymentInput[], createdBy: string, discountReason?: string,
   ) {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM cash_sessions WHERE id = ${sessionId} FOR UPDATE`;
@@ -95,13 +101,25 @@ export class SaleService {
         include: { product: { include: { allowedBranches: true } }, prices: { include: { priceList: true } }, variantGroup: { include: { wholesaleTiers: true } } } });
       // Precio de la lista del local (Tecnología, Minimarket…); sin precio ahí, no se vende ahí.
       const listId = await branchPriceListId(tx, branchId);
+      // Descuentos: el cajero tiene un tope por producto que fija el admin; encargado y admin no.
+      const company = await tx.company.findFirstOrThrow({ orderBy: { id: "asc" } });
+      const cashierCap = Number(company.maxCashierDiscountPct);
+      let discountTotal = 0;
       for (const line of lines) {
         const variant = variants.find(v => v.id === line.variantId);
         if (!variant?.isActive || !variant.product.isActive || variant.variantGroupId !== line.variantGroupId ||
           (variant.product.allowedBranches.length && !variant.product.allowedBranches.some(b => b.branchId === branchId))) {
           throw new SaleConflictError('Producto no disponible en esta sucursal o grupo inválido');
         }
-        if (line.subtotal !== Math.round(line.unitPrice * line.quantity)) throw new SaleConflictError('Subtotal de línea inválido');
+        const gross = Math.round(line.unitPrice * line.quantity);
+        const discount = line.discountAmount ?? 0;
+        if (!Number.isInteger(discount) || discount < 0 || discount > gross) throw new SaleConflictError('Descuento de línea inválido');
+        if (line.subtotal !== gross - discount) throw new SaleConflictError('Subtotal de línea inválido');
+        // Tolerancia de redondeo: el descuento al total se reparte por línea en pesos enteros.
+        if (discount > 0 && actor.role === 'CASHIER' && discount > Math.ceil(gross * cashierCap / 100)) {
+          throw new SaleConflictError(`El descuento supera el máximo permitido para cajeros (${cashierCap}% por producto). Pide autorización a un encargado.`);
+        }
+        discountTotal += discount;
         if (line.priceSource === 'MANUAL') {
           if (actor.role === 'CASHIER') throw new SaleConflictError('Un precio manual requiere administrador o encargado');
         } else {
@@ -115,6 +133,8 @@ export class SaleService {
           }
         }
       }
+      const reason = discountReason?.trim();
+      if (discountTotal > 0 && !reason) throw new SaleConflictError('Indica el motivo del descuento');
       const total = Math.round(lines.reduce((sum, l) => sum + l.subtotal, 0));
       const paid = Math.round(payments.reduce((sum, p) => sum + p.amount, 0));
       if (paid !== total) throw new SaleConflictError(`Los pagos (${paid}) no cuadran con el total de la venta (${total})`);
@@ -138,11 +158,14 @@ export class SaleService {
         data: {
           branchId, cashSessionId: sessionId, customerId, docType, status: "PENDING_ISSUE",
           subtotal: netSubtotal, tax, total, createdBy,
+          discountTotal, discountReason: discountTotal > 0 ? reason : null,
           lines: {
             create: lines.map((l) => ({
               variantId: l.variantId, variantGroupId: l.variantGroupId, quantity: l.quantity, unitPrice: l.unitPrice,
               priceSource: l.priceSource, wholesaleMinQtyApplied: l.wholesaleMinQtyApplied,
-              wholesaleUnitPriceApplied: l.wholesaleUnitPriceApplied, subtotal: l.subtotal,
+              wholesaleUnitPriceApplied: l.wholesaleUnitPriceApplied, discountAmount: l.discountAmount ?? 0, subtotal: l.subtotal,
+              // Costo neto del momento (último costo de compra) para el reporte de ganancia.
+              unitCost: variants.find(v => v.id === l.variantId)?.lastPurchaseCost ?? null,
             })),
           },
           payments: { create: payments.map((p) => ({ cashSessionId: sessionId, method: p.method, amount: p.amount, reference: p.reference })) },
@@ -181,6 +204,12 @@ export class SaleService {
 
       await AuditService.log(tx, { userId: createdBy, action: 'CREATE_SALE', entityType: 'SalesDocument', entityId: document.id,
         afterData: { branchId, total, docType, manualPrices: lines.filter(l => l.priceSource === 'MANUAL') } });
+      if (discountTotal > 0) {
+        // Registro aparte para poder filtrar los descuentos en Auditoría.
+        await AuditService.log(tx, { userId: createdBy, action: 'SALE_DISCOUNT', entityType: 'SalesDocument', entityId: document.id,
+          afterData: { branchId, discountTotal, reason, total, lines: lines.filter(l => (l.discountAmount ?? 0) > 0)
+            .map(l => ({ variantId: l.variantId, gross: Math.round(l.unitPrice * l.quantity), discount: l.discountAmount })) } });
+      }
 
       return { document: toSalesDocumentDTO(updatedDocument), dteRequest: toDteDTO(dte) };
     });
@@ -231,6 +260,7 @@ export class SaleService {
         return {
         name: !v ? l.variantId : v.name && v.name !== 'Única' ? `${v.product.name} · ${v.name}` : v.product.name,
         sku: v?.sku ?? '', quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), subtotal: Number(l.subtotal), priceSource: l.priceSource,
+        discountAmount: Number(l.discountAmount),
       }; }),
       payments: doc.payments.map(toPaymentDTO), cashPaid,
     };
@@ -315,7 +345,7 @@ export class SaleService {
 
       let creditTotal = 0;
       const inventoryLines = [];
-      const creditLinesData: { variantId: string; variantGroupId: string; quantity: number; unitPrice: number; priceSource: "NORMAL" | "WHOLESALE" | "MANUAL"; subtotal: number }[] = [];
+      const creditLinesData: { variantId: string; variantGroupId: string; quantity: number; unitPrice: number; priceSource: "NORMAL" | "WHOLESALE" | "MANUAL"; discountAmount: number; subtotal: number; unitCost: number | null }[] = [];
 
       for (const line of lines) {
         const originalLine = originalByVariant.get(line.variantId);
@@ -324,12 +354,21 @@ export class SaleService {
         if (line.quantity + alreadyCredited > Number(originalLine.quantity)) {
           throw new SaleConflictError(`No se puede acreditar más cantidad de la vendida para ${line.variantId}`);
         }
+        // Se devuelve lo que realmente se pagó por unidad (con descuento). La última
+        // devolución de la línea toma el remanente exacto para no pasarse por redondeo.
         const unitPrice = Number(originalLine.unitPrice);
-        const subtotal = Math.round(unitPrice * line.quantity);
+        const soldQty = Number(originalLine.quantity);
+        const paidSubtotal = Number(originalLine.subtotal);
+        const alreadyRefunded = credited.filter(l => l.variantId === line.variantId).reduce((s, l) => s + Number(l.subtotal), 0);
+        const subtotal = line.quantity + alreadyCredited === soldQty
+          ? paidSubtotal - alreadyRefunded
+          : Math.round(paidSubtotal * line.quantity / soldQty);
         creditTotal += subtotal;
         creditLinesData.push({
           variantId: line.variantId, variantGroupId: originalLine.variantGroupId, quantity: line.quantity,
           unitPrice, priceSource: originalLine.priceSource, subtotal,
+          discountAmount: Math.max(0, Math.round(unitPrice * line.quantity) - subtotal),
+          unitCost: originalLine.unitCost == null ? null : Number(originalLine.unitCost),
         });
 
         // Restaura stock -- increment atómico, mismo criterio que voidSaleInternal.

@@ -45,6 +45,15 @@ export class AccessService {
       const resource = await this.prisma.dTERequest.findUnique({ where: { id }, include: { salesDocument: true } });
       if (!resource || !allowed(resource.salesDocument.branchId)) return false;
     }
+    if (route.startsWith('/api/v1/stock-transfers/:id')) {
+      // Ver el traslado: origen o destino. Recibir/anular revisan además el lado correcto.
+      const resource = await this.prisma.stockTransfer.findUnique({ where: { id } });
+      if (!resource || (!allowed(resource.fromBranchId) && !allowed(resource.toBranchId))) return false;
+    }
+    if (route.startsWith('/api/v1/stock-counts/:id')) {
+      const resource = await this.prisma.stockCount.findUnique({ where: { id } });
+      if (!resource || !allowed(resource.branchId)) return false;
+    }
     if (route.startsWith('/api/v1/inventory-lines/')) {
       if (typeof params.movementId !== 'string') return false;
       const resource = await this.prisma.inventoryMovement.findUnique({ where: { id: params.movementId } });

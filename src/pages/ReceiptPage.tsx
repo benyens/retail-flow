@@ -20,7 +20,8 @@ function receiptText(r: Receipt): string {
   const lines = [
     r.company.name, `RUT ${r.company.rut}`, r.branch.name, "",
     `${DOC_LABEL[d.docType]} ${d.folio ? `N° ${d.folio}` : ""}`.trim(), formatDateTime(d.createdAt), "",
-    ...r.lines.map((l) => `${qty.format(l.quantity)} x ${l.name}  ${formatCurrency(l.subtotal)}`), "",
+    ...r.lines.map((l) => `${qty.format(l.quantity)} x ${l.name}  ${formatCurrency(l.subtotal)}${l.discountAmount ? ` (desc. −${formatCurrency(l.discountAmount)})` : ""}`), "",
+    ...(d.discountTotal ? [`Descuentos −${formatCurrency(d.discountTotal)}`] : []),
     `Neto ${formatCurrency(d.subtotal)}`, `IVA ${formatCurrency(d.tax)}`, `TOTAL ${formatCurrency(d.total)}`, "",
     "Comprobante interno, no válido como documento tributario.",
   ];
@@ -105,13 +106,21 @@ export default function ReceiptPage() {
                 <p className="break-words">{l.name}</p>
                 <p className="flex justify-between gap-2 tabular-nums">
                   <span>{qty.format(l.quantity)} x {formatCurrency(l.unitPrice)}{l.priceSource === "WHOLESALE" ? " (may.)" : ""}</span>
-                  <span>{formatCurrency(l.subtotal)}</span>
+                  <span>{formatCurrency(l.subtotal + (l.discountAmount ?? 0))}</span>
                 </p>
+                {!!l.discountAmount && (
+                  <p className="flex justify-between gap-2 tabular-nums">
+                    <span>Descuento</span><span>−{formatCurrency(l.discountAmount)}</span>
+                  </p>
+                )}
               </li>
             ))}
           </ul>
           <hr className="my-2 border-dashed border-black" />
           <div className="space-y-0.5 tabular-nums">
+            {!!r.document.discountTotal && (
+              <p className="flex justify-between"><span>Total descuentos</span><span>−{formatCurrency(r.document.discountTotal)}</span></p>
+            )}
             <p className="flex justify-between"><span>Neto</span><span>{formatCurrency(r.document.subtotal)}</span></p>
             <p className="flex justify-between"><span>IVA 19%</span><span>{formatCurrency(r.document.tax)}</span></p>
             <p className="flex justify-between font-bold text-[14px]"><span>TOTAL</span><span>{formatCurrency(r.document.total)}</span></p>

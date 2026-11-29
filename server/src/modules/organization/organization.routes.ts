@@ -3,7 +3,10 @@ import { z } from "zod";
 import { OrganizationService } from "./organization.service.js";
 
 const text = (max: number) => z.string().trim().min(1, "Campo obligatorio").max(max);
-const companySchema = z.object({ name: text(120), rut: text(20), address: text(200) }).partial();
+const companySchema = z.object({
+  name: text(120), rut: text(20), address: text(200),
+  maxCashierDiscountPct: z.number().finite().min(0, "El tope va de 0 a 100").max(100, "El tope va de 0 a 100"),
+}).partial();
 const branchCreate = z.object({ name: text(80), address: text(200) });
 const branchUpdate = branchCreate.extend({ isActive: z.boolean(), priceListId: z.string().min(1).nullable() }).partial();
 const priceListCreate = z.object({ name: text(60), copyFromId: z.string().min(1).optional() });
@@ -16,6 +19,7 @@ export async function organizationRoutes(fastify: FastifyInstance) {
   const invalid = (issues: z.ZodError) => ({ error: "VALIDATION_ERROR", message: issues.issues[0]?.message, issues: issues.flatten() });
 
   fastify.get("/api/v1/company", admin, async () => service.getCompany());
+  fastify.get("/api/v1/settings/pos", { preHandler: [fastify.authenticate] }, async () => service.posSettings());
   fastify.patch("/api/v1/company", admin, async (request, reply) => {
     const parsed = companySchema.safeParse(request.body);
     if (!parsed.success) return reply.status(422).send(invalid(parsed.error));

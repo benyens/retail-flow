@@ -40,6 +40,20 @@ export async function reportsRoutes(fastify: FastifyInstance) {
     return reportService.getSalesReport(parsed.data.branchId, parsed.data);
   });
 
+  // Ganancia: una sucursal (branchId) o todas las del usuario (sin branchId).
+  fastify.get('/api/v1/reports/profit', { preHandler: [fastify.authenticate, fastify.authorize(['ADMIN', 'MANAGER'])] }, async (request, reply) => {
+    const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato esperado: YYYY-MM-DD');
+    const parsed = z.object({
+      branchId: z.string().min(1).optional(), from: day, to: day,
+      groupBy: z.enum(['product', 'category', 'branch']).default('product'),
+    }).refine(q => q.from <= q.to, 'La fecha inicial debe ser anterior a la final')
+      .refine(q => (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 <= 366, 'El período máximo es de un año')
+      .safeParse(request.query);
+    if (!parsed.success) return reply.status(422).send({ error: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
+    const { branchId, from, to, groupBy } = parsed.data;
+    return reportService.getProfitReport(branchId ? [branchId] : request.user.branchIds, from, to, groupBy);
+  });
+
   // Todas las sucursales a las que el usuario tiene acceso (authenticate ya las filtró a activas).
   fastify.get('/api/v1/reports/overview', { preHandler: [fastify.authenticate, fastify.authorize(['ADMIN', 'MANAGER'])] }, async (request) => {
     return reportService.getOverview(request.user.branchIds);

@@ -1,13 +1,21 @@
 /**
  * Format number as Chilean peso currency
  */
+const clp = new Intl.NumberFormat('es-CL', {
+  style: 'currency',
+  currency: 'CLP',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 0,
+});
+const zero = clp.format(0);
+
+/**
+ * Pesos chilenos. Los negativos se muestran "−$9.000" (es-CL de Intl da "$-9.000") y nunca
+ * "−$0". El formateador se crea una sola vez: se llama miles de veces en tablas y en el POS.
+ */
 export function formatCurrency(amount: number): string {
-  return new Intl.NumberFormat('es-CL', {
-    style: 'currency',
-    currency: 'CLP',
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  }).format(amount);
+  const text = clp.format(Math.abs(amount));
+  return amount < 0 && text !== zero ? `−${text}` : text;
 }
 
 /**

@@ -98,6 +98,21 @@ export class HttpApiClient implements ApiClient {
   }
   getDashboard(branchId: string): Promise<import('@/types').Dashboard> { return get(`/reports/dashboard${qs({ branchId })}`); }
   getOverview(): Promise<import('@/types').Overview> { return get("/reports/overview"); }
+  getProfitReport(filters: { branchId?: string; from: string; to: string; groupBy: import('@/types').ProfitGroupBy }): Promise<import('@/types').ProfitReport> {
+    return get(`/reports/profit${qs(stringify(filters))}`);
+  }
+  getTransferDestinations(): Promise<{ id: string; name: string }[]> { return get("/stock-transfers/destinations"); }
+  getStockTransfers(branchId: string, status?: import('@/types').StockTransferStatus): Promise<import('@/types').StockTransfer[]> { return get(`/stock-transfers${qs({ branchId, status })}`); }
+  createStockTransfer(input: { fromBranchId: string; toBranchId: string; notes?: string; lines: { variantId: string; quantity: number }[] }): Promise<import('@/types').StockTransfer> { return post("/stock-transfers", input); }
+  receiveStockTransfer(id: string, lines?: { lineId: string; receivedQuantity: number }[]): Promise<import('@/types').StockTransfer> { return post(`/stock-transfers/${id}/receive`, lines ? { lines } : {}); }
+  cancelStockTransfer(id: string): Promise<import('@/types').StockTransfer> { return post(`/stock-transfers/${id}/cancel`, {}); }
+  getStockCounts(branchId: string): Promise<import('@/types').StockCountSummary[]> { return get(`/stock-counts${qs({ branchId })}`); }
+  createStockCount(branchId: string, notes?: string): Promise<import('@/types').StockCount> { return post("/stock-counts", { branchId, notes }); }
+  getStockCount(id: string): Promise<import('@/types').StockCount> { return get(`/stock-counts/${id}`); }
+  setStockCountLine(id: string, variantId: string, quantity: number, mode: 'add' | 'set'): Promise<import('@/types').StockCount> { return put(`/stock-counts/${id}/lines`, { variantId, quantity, mode }); }
+  removeStockCountLine(id: string, variantId: string): Promise<import('@/types').StockCount> { return del(`/stock-counts/${id}/lines/${variantId}`); }
+  applyStockCount(id: string): Promise<import('@/types').StockCount> { return post(`/stock-counts/${id}/apply`, {}); }
+  cancelStockCount(id: string): Promise<import('@/types').StockCount> { return post(`/stock-counts/${id}/cancel`, {}); }
   searchPurchases(branchId: string, filters: import('@/types').PurchaseSearchFilters): Promise<import('@/types').PurchaseSearchResult> {
     return get(`/purchases/search${qs({ branchId, ...stringify(filters) })}`);
   }
@@ -177,9 +192,11 @@ export class HttpApiClient implements ApiClient {
   createSale(
     branchId: string, sessionId: string, customerId: string | null, docType: DocumentType,
     lines: Omit<SalesLine, "id" | "salesDocumentId">[], payments: Omit<Payment, "id" | "salesDocumentId" | "cashSessionId" | "createdAt">[],
+    discountReason?: string,
   ): Promise<{ document: SalesDocument; dteRequest: DTERequest }> {
-    return post("/sales", { branchId, sessionId, customerId, docType, lines, payments });
+    return post("/sales", { branchId, sessionId, customerId, docType, lines, payments, discountReason });
   }
+  getPosSettings(): Promise<import('@/types').PosSettings> { return get("/settings/pos"); }
   getSales(branchId: string, sessionId?: string): Promise<SalesDocument[]> { return get<SalesDocument[]>(`/sales${qs({ branchId, sessionId })}`); }
   getReceipt(saleId: string): Promise<import('@/types').Receipt> { return get(`/sales/${saleId}/receipt`); }
   getSaleDetail(saleId: string): Promise<{ document: SalesDocument; lines: SalesLine[]; payments: Payment[]; dte: DTERequest | null }> { return get(`/sales/${saleId}`); }

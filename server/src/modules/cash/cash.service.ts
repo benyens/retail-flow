@@ -42,7 +42,11 @@ export class CashService {
       return await this.prisma.$transaction(
         async (tx) => {
           const existingOpen = await tx.cashSession.findFirst({ where: { cashRegisterId, status: "OPEN" } });
-          if (existingOpen) throw new CashConflictError("Ya existe una sesión de caja abierta para esta caja registradora");
+          if (existingOpen) {
+            const owner = await tx.user.findUnique({ where: { id: existingOpen.userId }, select: { name: true } });
+            const since = new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).format(existingOpen.openedAt);
+            throw new CashConflictError(`Esta caja ya está abierta por ${owner?.name ?? "otra persona"} desde el ${since}. Elige otra caja o pide que la cierre esa persona o un encargado.`);
+          }
           const session = await tx.cashSession.create({
             data: { cashRegisterId, userId, initialFund, expectedCash: initialFund, status: "OPEN" },
           });

@@ -51,6 +51,15 @@ Los recursos de sucursal respetan las asignaciones también para ADMIN. Catálog
 - **Cámara**: `Permissions-Policy: camera=(self)` para el escáner; micrófono, ubicación y pagos siguen bloqueados. La imagen no sale del navegador.
 - **Comprobante**: endpoint `GET /sales/:id/receipt` con la misma verificación de sucursal que `/sales/:id`.
 
+## Pasada 2026-11-29 (traslados, descuentos, ganancia, inventario)
+
+- **Descuentos**: el servidor recalcula cada línea (`subtotal = precio × cantidad − descuento`, descuento entero entre 0 y el bruto) y rechaza con 409 lo que no calza; el tope del cajero se lee de la empresa en la base, no del cliente, y se aplica por producto. Motivo obligatorio. Auditoría `SALE_DISCOUNT`. Solo ADMIN cambia el tope (`PATCH /company`); cualquier usuario lo lee en `GET /settings/pos`.
+- **Traslados**: solo ADMIN/MANAGER. Enviar y anular exigen acceso al local de origen; recibir, al de destino; ver, a cualquiera de los dos (`AccessService`). El descuento de stock es condicional (`updateMany … quantity >= N`) y los cambios de estado reclaman el traslado con `updateMany where status = IN_TRANSIT`, así que dos recepciones o recibir y anular a la vez no duplican stock (probado en paralelo).
+- **Toma de inventario**: un conteo abierto por local; aplicar es una transición condicional `OPEN → APPLIED` y ajusta con `increment` por la diferencia contra lo que había al contar, sin pisar ventas concurrentes.
+- **Ganancia**: SQL parametrizado (`$queryRaw` como plantilla, sin concatenar texto), rango validado (máx. 366 días) y, sin `branchId`, solo las sucursales del token.
+- **Caja ocupada**: el 409 al abrir una caja ya abierta dice quién la abrió y desde cuándo (antes la cajera veía "Caja cerrada" sin saber por qué no podía abrirla).
+- Evidencia: `test:features` (104 checks: permisos por local, faltantes, recepción concurrente, tope del cajero, subtotales manipulados, notas de crédito con descuento, 403 de ganancia en local ajeno, conteo con venta intermedia, doble aplicación), `test:smoke`, `test:security` (127) y `test:sessions` pasan. Playwright en iPhone 13 y 1366×800 de los cuatro flujos.
+
 ## Límites y próximos trabajos
 
 1. JWT permanece en localStorage; el token expira a las 12 horas. Desde 2026-10-05, logout revoca su hash SHA-256 en PostgreSQL y cada petición comprueba esa revocación, incluso entre instancias. Cada login tiene un identificador aleatorio independiente. Falta renovación de token; cambiar o resetear la contraseña cierra todas las sesiones del usuario (`tokensValidAfter`). Cambios de rol, sucursal y desactivación sí se aplican en la siguiente petición.

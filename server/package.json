@@ -14,6 +14,7 @@
     "prisma:seed": "tsx --env-file=.env prisma/seed.ts",
     "test:security": "tsx --env-file=.env scripts/security.ts",
     "test:sessions": "tsx --env-file=.env scripts/sessions.ts",
+    "test:features": "tsx --env-file=.env scripts/features.ts",
     "start:cloud": "node scripts/start-cloud.mjs"
   },
   "prisma": {

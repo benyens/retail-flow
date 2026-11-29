@@ -23,6 +23,8 @@ import {
   KeyRound,
   LayoutDashboard,
   Building,
+  ClipboardCheck,
+  TrendingUp,
 } from 'lucide-react';
 import ChangePasswordDialog from './ChangePasswordDialog';
 import { Button } from '@/components/ui/button';
@@ -48,8 +50,11 @@ const adminLinks = [
   { to: '/admin/mayorista', icon: Tags, label: 'Mayorista' },
   { to: '/admin/facturas', icon: Receipt, label: 'Facturas' },
   { to: '/admin/stock', icon: Boxes, label: 'Stock' },
+  { to: '/admin/traslados', icon: Truck, label: 'Traslados' },
+  { to: '/admin/inventario', icon: ClipboardCheck, label: 'Toma de inventario' },
   { to: '/admin/employees', icon: Users, label: 'Empleados' },
   { to: '/admin/reports', icon: BarChart3, label: 'Reportes' },
+  { to: '/admin/ganancia', icon: TrendingUp, label: 'Ganancia' },
   { to: '/admin/audit', icon: Shield, label: 'Auditoría' },
   { to: '/admin/users', icon: Settings, label: 'Usuarios' },
   { to: '/admin/sucursales', icon: Building, label: 'Empresa y locales' },

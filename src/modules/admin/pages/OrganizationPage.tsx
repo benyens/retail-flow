@@ -30,14 +30,14 @@ export default function OrganizationPage() {
   const defaultList = saleLists.find((l) => l.isDefault) ?? saleLists[0];
   const listName = (id: string | null | undefined) => (id ? saleLists.find((l) => l.id === id)?.name : undefined) ?? defaultList?.name ?? "—";
   const [listForm, setListForm] = useState<ListForm | null>(null);
-  const [companyForm, setCompanyForm] = useState({ name: "", rut: "", address: "" });
+  const [companyForm, setCompanyForm] = useState({ name: "", rut: "", address: "", cap: "" });
   const [savingCompany, setSavingCompany] = useState(false);
   const [branchForm, setBranchForm] = useState<BranchForm | null>(null);
   const [registerForm, setRegisterForm] = useState<RegisterForm | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (company.data) setCompanyForm({ name: company.data.name, rut: company.data.rut, address: company.data.address });
+    if (company.data) setCompanyForm({ name: company.data.name, rut: company.data.rut, address: company.data.address, cap: String(company.data.maxCashierDiscountPct ?? 0) });
   }, [company.data]);
 
   const refresh = async () => {
@@ -49,7 +49,9 @@ export default function OrganizationPage() {
     e.preventDefault();
     setSavingCompany(true);
     try {
-      await apiClient.updateCompany({ name: companyForm.name.trim(), rut: companyForm.rut.trim(), address: companyForm.address.trim() });
+      const cap = Number(companyForm.cap.replace(",", "."));
+      if (!Number.isFinite(cap) || cap < 0 || cap > 100) { toast.error("El descuento máximo va de 0 a 100 %"); return; }
+      await apiClient.updateCompany({ name: companyForm.name.trim(), rut: companyForm.rut.trim(), address: companyForm.address.trim(), maxCashierDiscountPct: cap });
       await qc.invalidateQueries({ queryKey: ["company"] });
       toast.success("Datos de la empresa guardados");
     } catch (err) {
@@ -149,6 +151,11 @@ export default function OrganizationPage() {
               <div className="space-y-1">
                 <Label htmlFor="co-address">Dirección</Label>
                 <Input id="co-address" required maxLength={200} autoComplete="street-address" value={companyForm.address} onChange={(e) => setCompanyForm({ ...companyForm, address: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="co-cap">Descuento máximo de cajeros (%)</Label>
+                <Input id="co-cap" inputMode="decimal" required value={companyForm.cap} onChange={(e) => setCompanyForm({ ...companyForm, cap: e.target.value })} aria-describedby="co-cap-hint" />
+                <p id="co-cap-hint" className="text-xs text-muted-foreground">Por producto. Encargados y administradores no tienen tope. 0 = los cajeros no pueden descontar.</p>
               </div>
               <div className="sm:col-span-2">
                 <Button type="submit" disabled={savingCompany}>{savingCompany ? "Guardando…" : "Guardar empresa"}</Button>

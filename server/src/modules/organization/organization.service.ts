@@ -1,5 +1,9 @@
 import type { PrismaClient } from "@prisma/client";
 
+function toCompanyDTO(c: { id: string; name: string; rut: string; address: string; maxCashierDiscountPct: unknown }) {
+  return { id: c.id, name: c.name, rut: c.rut, address: c.address, maxCashierDiscountPct: Number(c.maxCashierDiscountPct) };
+}
+
 export class OrganizationConflictError extends Error {
   readonly statusCode = 409;
 }
@@ -10,12 +14,18 @@ export class OrganizationService {
 
   /** La app maneja una sola empresa (la del seed). */
   async getCompany() {
-    return this.prisma.company.findFirstOrThrow({ orderBy: { id: "asc" } });
+    return toCompanyDTO(await this.prisma.company.findFirstOrThrow({ orderBy: { id: "asc" } }));
   }
 
-  async updateCompany(patch: Partial<{ name: string; rut: string; address: string }>) {
+  async updateCompany(patch: Partial<{ name: string; rut: string; address: string; maxCashierDiscountPct: number }>) {
     const company = await this.getCompany();
-    return this.prisma.company.update({ where: { id: company.id }, data: patch });
+    return toCompanyDTO(await this.prisma.company.update({ where: { id: company.id }, data: patch }));
+  }
+
+  /** Lo que el POS necesita saber de la empresa (cualquier usuario autenticado). */
+  async posSettings() {
+    const company = await this.getCompany();
+    return { maxCashierDiscountPct: company.maxCashierDiscountPct };
   }
 
   /** Todas las sucursales (también inactivas) con sus cajas, para administrarlas. */

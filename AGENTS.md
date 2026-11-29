@@ -54,13 +54,13 @@ Cada módulo sigue el mismo patrón: `X.service.ts` (lógica de negocio + Prisma
 - **Listas de precios por local**: `Branch.priceListId` (null = lista NORMAL `isDefault`). `branchPriceListId` (servidor `catalog/price-list.ts`, cliente `utils/prices.ts`) resuelve la lista. El POS cobra y `createSale` valida contra esa lista; sin precio ahí no se vende ahí. `GET /variants?branchId&assortment=1` = surtido del local (precio en su lista o stock ≠ 0). `PriceList.type` ya no es único: puede haber varias NORMAL; la MAYORISTA sigue siendo una.
 - `organization/` — empresa (datos del comprobante), alta/edición de sucursales y cajas, solo ADMIN. Una sucursal nueva trae `Caja 1` y se asigna a todos los ADMIN activos; no se desactiva una caja o sucursal con sesiones abiertas (409).
 - `catalog/` — products, variant groups, variants, `createQuickProduct`, precios, escalones mayoristas.
-- `stock/` — inventario, movimientos, ajustes.
+- `stock/` — inventario, movimientos, ajustes. `transfer.service.ts`: traslados entre locales (`StockTransfer`, IN_TRANSIT → RECEIVED/CANCELLED; el stock sale al enviar y entra al recibir, con faltantes). `count.service.ts`: toma de inventario (`StockCount`, un conteo OPEN por local; al aplicar suma `contado − systemQuantity`, la foto del stock al contar, para no pisar ventas hechas mientras se contaba).
 - `cash/` — sesiones de caja, cierre con arqueo, movimientos.
 - `sales/` — checkout del POS, anulación, notas de crédito, DTE stub.
 - `purchases/` — proveedores, facturas de compra (aplica stock al crear, no hay paso de "recepción" separado).
 - `employees/` — CRUD básico.
 - `users/` — CRUD y reset de contraseña (`POST /users/:id/password`), solo ADMIN. Un ADMIN no puede quitarse el rol ni desactivarse, y siempre queda al menos un ADMIN activo (409).
-- `reports/` — reporte de ventas (totales con `groupBy` en la base, documentos paginados con `offset/limit`, límites de día en horario de Chile con `chileDayStart`), `getDashboard` para `/inicio`, `AuditService` y auditoría.
+- `reports/` — `getProfitReport` (`GET /reports/profit`): venta neta sin IVA − costo; el costo sale de `SalesLine.unitCost` (copiado de `lastPurchaseCost` al vender) o, en ventas antiguas, del último costo actual (`costEstimated`). Reporte de ventas (totales con `groupBy` en la base, documentos paginados con `offset/limit`, límites de día en horario de Chile con `chileDayStart`), `getDashboard` para `/inicio`, `AuditService` y auditoría.
 - `plugins/audit-trail.ts` — audita mantenedores (catálogo, mayoristas, categorías, proveedores, empleados, clientes) por ruta, con antes/después. Si agregas una ruta de mantenedor, súmala a `RULES`; ventas, caja, stock, compras, precios y usuarios se auditan dentro de sus servicios.
 
 `prisma/schema.prisma` es la fuente de verdad del modelo de datos. Cada modelo está mapeado 1:1 contra los tipos de `src/types/index.ts` (mismos nombres de campo) — si un DTO no calza exacto con el tipo del frontend, es un bug.
@@ -73,12 +73,15 @@ Cada módulo sigue el mismo patrón: `X.service.ts` (lógica de negocio + Prisma
 - **`createPurchase` aplica stock inmediatamente** al crear la factura — no hay un paso de "recepción" separado en el contrato actual de `ApiClient`.
 - **Nunca hagas `delete` directo sobre `Product` o `Variant`** sin pasar por el servicio — `deleteProduct`/`deleteVariant` chequean si hay variantes/ventas asociadas y rechazan con 409 sugiriendo desactivar (`isActive: false`) en su lugar.
 
+- **Descuentos del POS**: `SalesLine.subtotal` ya viene descontado (`precio × cantidad − discountAmount`) y `createSale` lo valida. El tope del cajero es `Company.maxCashierDiscountPct`, por línea (`ceil(bruto × tope / 100)`); MANAGER/ADMIN sin tope. El cálculo del carrito vive en `src/utils/discounts.ts` (el descuento al total se reparte en pesos enteros entre las líneas). Las notas de crédito devuelven lo pagado, no el precio de lista.
+
 ## Concurrencia — no reintroduzcas estos bugs
 
 Ya se encontraron y corrigieron 5 race conditions reales (documentadas en `server/README.md`, sección "Pasada de hardening"). Si tocas código de stock o caja:
 
 - **Nunca hagas `findUnique` → calcular → `update`** para modificar `Stock.quantity` o `CashSession.expectedCash`. Usa siempre los operadores atómicos de Prisma: `{ increment: N }` / `{ decrement: N }`.
 - Para descuentos que deben poder **fallar si no alcanza** (ej. vender más stock del disponible), usa `updateMany` con la condición en el `WHERE` (`quantity: { gte: N }`) y revisa `result.count === 0` — no valides con una lectura previa separada.
+- Traslados y conteos cambian de estado con `updateMany where status = …` y revisan `count === 0` (409) antes de mover stock: así se impide recibir dos veces o aplicar y anular a la vez.
 - `openCashSession` usa una transacción `Serializable` a propósito (evita abrir dos sesiones de caja simultáneas para la misma caja registradora). No la bajes a un nivel de aislamiento menor sin entender por qué está ahí.
 
 ## Verificación
@@ -93,7 +96,7 @@ cd server && npx tsc --noEmit    # backend
 npx tsc -p tsconfig.app.json --noEmit   # frontend, desde la raíz
 ```
 
-Corre ambos después de cualquier cambio. La generación Prisma, migración inicial y seed ya se verificaron contra PostgreSQL 16 local el 2026-09-13. Reporta cualquier fallo de migración o runtime aunque TypeScript pase.
+Corre ambos después de cualquier cambio. Hay más pruebas de integración en `server` (todas sobre una base migrada con seed): `npm run test:security`, `test:sessions` y `test:features` (traslados, descuentos, ganancia y toma de inventario; crea sucursales y usuarios `FEAT-…`). La generación Prisma, migración inicial y seed ya se verificaron contra PostgreSQL 16 local el 2026-09-13. Reporta cualquier fallo de migración o runtime aunque TypeScript pase.
 
 ## Interfaz en celular
 
@@ -113,6 +116,8 @@ Corre ambos después de cualquier cambio. La generación Prisma, migración inic
 - `/comprobante/:id` (`ReceiptPage`, fuera de `MainLayout`): imprime 58/80 mm y comparte texto. Dice explícitamente que no es documento tributario.
 - Tablas → tarjetas en celular: clase `table-cards` en `<table>` + `data-label` en cada `<td>` (`index.css`). `data-label=""` = celda de acciones.
 - Listado de facturas usa `searchPurchases` (filtros y paginación en el servidor); `getPurchases` queda para usos internos.
+- `/admin/traslados` (`TransfersPage`), `/admin/inventario[/:id]` (`StockCountPage`) y `/admin/ganancia` (`ProfitPage`), solo ADMIN/MANAGER. `components/ProductPicker.tsx` es el buscador compartido: Enter con código exacto (barras o SKU) agrega directo (pistolas lectoras), `5*código` indica cantidad, y tiene botón de cámara. En el conteo se ofrece todo el catálogo permitido del local (no solo su surtido).
+- `formatCurrency` muestra los negativos como `−$9.000` (Intl es-CL daría `$-9.000`).
 - Instalar dependencias del frontend en entornos sin acceso a `cdn.sheetjs.com` falla por `xlsx`; en Vercel funciona normal.
 
 ## Qué NO hacer

@@ -28,6 +28,7 @@ import {
   Minus,
   Pencil,
   Boxes,
+  Tag,
 } from "lucide-react";
 import { formatCurrency, formatDateTime } from "@/utils/format";
 import { toast } from "sonner";
@@ -52,6 +53,8 @@ import {
 import { CustomerDialog } from "@/modules/pos/components/CustomerDialog";
 import BarcodeScanButton from "@/components/BarcodeScanButton";
 import { PriceEditDialog } from "@/modules/pos/components/PriceEditDialog";
+import DiscountDialog from "@/modules/pos/components/DiscountDialog";
+import { applyDiscounts, exceedsCashierCap, type DiscountRule } from "@/utils/discounts";
 import { CashCloseDialog } from "@/modules/cash/components/CashCloseDialog";
 import { CustomerEditDialog } from "@/modules/pos/components/CustomerEditDialog";
 import { CashMovementDialog } from "@/modules/cash/components/CashMovementDialog";
@@ -116,7 +119,44 @@ export default function POSPage() {
   const [tiers, setTiers] = useState<WholesaleTier[]>([]);
   const [priceMap, setPriceMap] = useState<Map<string, number>>(new Map());
   const [stockMap, setStockMap] = useState<Map<string, number>>(new Map());
-  const [cart, setCart] = useState<Cart>(emptyCart);
+  // `baseCart` tiene precios normales/mayoristas/manuales; `cart` es el mismo carrito con
+  // los descuentos aplicados (lo que se muestra y se cobra).
+  const [baseCart, setCart] = useState<Cart>(emptyCart);
+  const [lineDiscounts, setLineDiscounts] = useState<Record<string, DiscountRule>>({});
+  const [cartDiscount, setCartDiscount] = useState<DiscountRule | null>(null);
+  const [discountReason, setDiscountReason] = useState("");
+  const [discountTarget, setDiscountTarget] = useState<{ kind: "line"; variantId: string } | { kind: "cart" } | null>(null);
+  const [cashierCapPct, setCashierCapPct] = useState<number>(0);
+  const cart = useMemo(() => applyDiscounts(baseCart, lineDiscounts, cartDiscount), [baseCart, lineDiscounts, cartDiscount]);
+  const clearCart = () => {
+    setCart(emptyCart);
+    setLineDiscounts({});
+    setCartDiscount(null);
+    setDiscountReason("");
+  };
+  // Tope de descuento: solo el cajero tiene; encargado y admin no (null = sin tope).
+  const discountCap = auth.user?.role === "CASHIER" ? cashierCapPct : null;
+  useEffect(() => {
+    apiClient.getPosSettings().then((s) => setCashierCapPct(s.maxCashierDiscountPct)).catch(() => setCashierCapPct(0));
+  }, []);
+  /** Error si la regla dejaría algún producto sobre el tope del cajero. */
+  const validateDiscount = (target: { kind: "line"; variantId: string } | { kind: "cart" }, rule: DiscountRule) => {
+    if (discountCap == null) return null;
+    const priced = applyDiscounts(
+      baseCart,
+      target.kind === "line" ? { ...lineDiscounts, [target.variantId]: rule } : lineDiscounts,
+      target.kind === "cart" ? rule : cartDiscount,
+    );
+    const bad = exceedsCashierCap(priced, discountCap);
+    return bad ? `Supera tu tope de ${discountCap}% en ${bad.variant.product?.name ?? bad.variant.name}. Pide a un encargado que aplique este descuento.` : null;
+  };
+  const discountBase = !discountTarget ? 0
+    : discountTarget.kind === "line" ? cart.lines.find((l) => l.variantId === discountTarget.variantId)?.gross ?? 0
+    : applyDiscounts(baseCart, lineDiscounts, null).total;
+  const discountTitle = !discountTarget ? "" : discountTarget.kind === "cart" ? "Descuento al total" : (() => {
+    const l = cart.lines.find((x) => x.variantId === discountTarget.variantId);
+    return `Descuento a ${l?.variant.product?.name ?? l?.variant.name ?? "producto"}`;
+  })();
   // En celular se muestra un panel a la vez (productos o carrito); en escritorio ambos.
   const [mobilePanel, setMobilePanel] = useState<'products' | 'cart'>('products');
 
@@ -478,7 +518,7 @@ export default function POSPage() {
           cart.lines.length > 0 &&
           window.confirm("¿Vaciar el carrito?")
         ) {
-          setCart(emptyCart);
+          clearCart();
           setSelectedCartIndex(-1);
         }
         return;
@@ -723,6 +763,12 @@ export default function POSPage() {
       0
     );
 
+    // Un cambio de precio o cantidad después del descuento puede dejarlo sobre el tope.
+    const overCap = discountCap == null ? null : exceedsCashierCap(cart, discountCap);
+    if (overCap) {
+      toast.error(`El descuento de ${overCap.variant.product?.name ?? overCap.variant.name} supera tu tope de ${discountCap}%. Ajústalo antes de cobrar.`);
+      return;
+    }
     if (totalPaid + 0.0001 < cart.total) {
       // En teoría no debería pasar porque el diálogo no confirma hasta cubrir total,
       // pero por seguridad dejamos esta validación.
@@ -739,6 +785,7 @@ export default function POSPage() {
         priceSource: l.priceSource,
         wholesaleMinQtyApplied: l.wholesaleMinQtyApplied,
         wholesaleUnitPriceApplied: l.wholesaleUnitPriceApplied,
+        discountAmount: l.discountAmount,
         subtotal: l.subtotal,
       }));
 
@@ -756,14 +803,15 @@ export default function POSPage() {
         customerId,
         docType,
         lines,
-        payments
+        payments,
+        cart.discountTotal > 0 ? discountReason : undefined
       );
 
       toast.success("Venta registrada correctamente", {
         action: { label: "Comprobante", onClick: () => navigate(`/comprobante/${sale.id}`) },
         duration: 8000,
       });
-      setCart(emptyCart);
+      clearCart();
       setMobilePanel("products");
     } catch (e) {
       console.error(e);
@@ -1237,11 +1285,25 @@ export default function POSPage() {
                                 setPriceEditLineId(l.id)
                               }
                             >
-                              <Pencil className="w-3 h-3 mr-0.5" />
+                              <Pencil className="w-3 h-3 mr-0.5" aria-hidden="true" />
                               Editar
                             </button>
                           )}
+                          <button
+                            type="button"
+                            className="ml-1 inline-flex items-center text-[11px] text-muted-foreground hover:text-primary"
+                            aria-label={`Descuento a ${l.variant.product?.name ?? l.variant.name}`}
+                            onClick={(e) => { e.stopPropagation(); setDiscountTarget({ kind: "line", variantId: l.variantId }); }}
+                          >
+                            <Tag className="w-3 h-3 mr-0.5" aria-hidden="true" />
+                            Desc.
+                          </button>
                         </div>
+                        {l.discountAmount > 0 && (
+                          <div className="text-xs text-success tabular-nums">
+                            Descuento −{formatCurrency(l.discountAmount)} ({Math.round((l.discountAmount / l.gross) * 1000) / 10}%)
+                          </div>
+                        )}
                       </div>
 
                       <div className="flex flex-col items-end gap-2">
@@ -1270,8 +1332,11 @@ export default function POSPage() {
                             <Plus className="w-4 h-4" aria-hidden="true" />
                           </Button>
                         </div>
-                        <div className="font-semibold">
-                          {formatCurrency(l.subtotal)}
+                        <div className="text-right tabular-nums">
+                          {l.discountAmount > 0 && (
+                            <div className="text-xs text-muted-foreground line-through">{formatCurrency(l.gross)}</div>
+                          )}
+                          <div className="font-semibold">{formatCurrency(l.subtotal)}</div>
                         </div>
                       </div>
                     </div>
@@ -1283,7 +1348,13 @@ export default function POSPage() {
 
           {/* Totales y pago: en celular quedan fijos abajo mientras se recorre el carrito. */}
           <div className="sticky bottom-0 mt-auto bg-card md:static">
-          <div className="p-4 border-t space-y-2 tabular-nums">
+          <div className="p-3 md:p-4 border-t space-y-1.5 md:space-y-2 tabular-nums">
+            {cart.discountTotal > 0 && (
+              <div className="flex justify-between text-sm text-success">
+                <span className="truncate">Descuentos{discountReason ? ` · ${discountReason}` : ""}</span>
+                <span>−{formatCurrency(cart.discountTotal)}</span>
+              </div>
+            )}
             <div className="flex justify-between text-sm">
               <span>Neto</span>
               <span>{formatCurrency(cart.subtotal)}</span>
@@ -1296,14 +1367,28 @@ export default function POSPage() {
               <span>Total</span>
               <span>{formatCurrency(cart.total)}</span>
             </div>
-            <div className="hidden md:block text-[10px] text-muted-foreground text-right">
-              Alt+N: Ingresar factura (administración)
+            {/* En celular este botón va junto a Pagar para no quitarle alto al carrito. */}
+            <div className="hidden md:flex items-center justify-between gap-2">
+              <Button type="button" variant="ghost" size="sm" className="h-8 px-2 -ml-2 text-muted-foreground"
+                disabled={cart.lines.length === 0} onClick={() => setDiscountTarget({ kind: "cart" })}>
+                <Tag className="w-4 h-4 mr-1" aria-hidden="true" />
+                {cartDiscount ? "Editar descuento al total" : "Descuento al total"}
+              </Button>
+              <span className="hidden md:block text-[10px] text-muted-foreground text-right">
+                Alt+N: Ingresar factura (administración)
+              </span>
             </div>
           </div>
 
-          <div className="p-4 border-t space-y-2">
+          <div className="p-3 md:p-4 border-t flex gap-2">
+            <Button type="button" variant="outline" className="md:hidden h-14 w-14 shrink-0 flex-col gap-0.5 px-0"
+              aria-label={cartDiscount ? "Editar descuento al total" : "Descuento al total"}
+              disabled={cart.lines.length === 0} onClick={() => setDiscountTarget({ kind: "cart" })}>
+              <Tag className="w-5 h-5" aria-hidden="true" />
+              <span className="text-[10px] font-normal" aria-hidden="true">Desc.</span>
+            </Button>
             <Button
-              className="w-full h-14 text-lg pos-button-success"
+              className="flex-1 h-14 text-lg pos-button-success"
               onClick={() => setPaymentOpen(true)}
               disabled={cart.lines.length === 0}
             >
@@ -1338,6 +1423,30 @@ export default function POSPage() {
       </nav>
 
       {/* Diálogo de pago */}
+      <DiscountDialog
+        open={discountTarget !== null}
+        onOpenChange={(o) => { if (!o) setDiscountTarget(null); }}
+        title={discountTitle}
+        base={discountBase}
+        current={!discountTarget ? null : discountTarget.kind === "cart" ? cartDiscount : lineDiscounts[discountTarget.variantId] ?? null}
+        reason={discountReason}
+        capPct={discountCap}
+        validate={(rule) => (discountTarget ? validateDiscount(discountTarget, rule) : null)}
+        onApply={(rule, why) => {
+          if (!discountTarget) return;
+          if (discountTarget.kind === "cart") setCartDiscount(rule);
+          else setLineDiscounts((prev) => ({ ...prev, [discountTarget.variantId]: rule }));
+          setDiscountReason(why);
+          setDiscountTarget(null);
+        }}
+        onRemove={() => {
+          if (!discountTarget) return;
+          if (discountTarget.kind === "cart") setCartDiscount(null);
+          else setLineDiscounts((prev) => { const next = { ...prev }; delete next[discountTarget.variantId]; return next; });
+          setDiscountTarget(null);
+        }}
+      />
+
       <PaymentDialog
         open={isPaymentOpen}
         total={cart.total}

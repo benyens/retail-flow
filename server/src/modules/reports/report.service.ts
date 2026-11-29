@@ -55,7 +55,7 @@ export class ReportService {
         where, orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         skip: filters.offset ?? 0, take: filters.limit ?? 25,
       }),
-      this.prisma.salesDocument.groupBy({ by: ['docType'], where: issued, _sum: { total: true }, _count: { _all: true } }),
+      this.prisma.salesDocument.groupBy({ by: ['docType'], where: issued, _sum: { total: true, discountTotal: true }, _count: { _all: true } }),
       this.prisma.payment.groupBy({
         by: ['method'], where: { salesDocument: { AND: [issued, { docType: { not: 'CREDIT_NOTE' } }] } }, _sum: { amount: true },
       }),
@@ -63,21 +63,22 @@ export class ReportService {
     const refundsByMethod = await this.prisma.payment.groupBy({
       by: ['method'], where: { salesDocument: { AND: [issued, { docType: 'CREDIT_NOTE' }] } }, _sum: { amount: true },
     });
-    let grossSales = 0, refunds = 0, transactions = 0;
+    let grossSales = 0, refunds = 0, transactions = 0, discounts = 0;
     const byDocType = { BOLETA: 0, FACTURA: 0, CREDIT_NOTE: 0 };
     for (const t of byType) {
       const total = Number(t._sum.total ?? 0);
       if (t.docType === 'CREDIT_NOTE') { refunds += total; byDocType.CREDIT_NOTE -= total; }
-      else { grossSales += total; transactions += t._count._all; byDocType[t.docType] += total; }
+      else { grossSales += total; transactions += t._count._all; byDocType[t.docType] += total; discounts += Number(t._sum.discountTotal ?? 0); }
     }
     const byPaymentMethod = { CASH: 0, CARD: 0, TRANSFER: 0, CHECK: 0, OTHER: 0 };
     for (const p of paymentsByMethod) byPaymentMethod[p.method] += Number(p._sum.amount ?? 0);
     for (const p of refundsByMethod) byPaymentMethod[p.method] -= Number(p._sum.amount ?? 0);
-    return { grossSales, refunds, netSales: grossSales - refunds, transactions, byPaymentMethod, byDocType, totalDocuments,
+    return { grossSales, refunds, netSales: grossSales - refunds, transactions, discounts, byPaymentMethod, byDocType, totalDocuments,
       documents: rows.map(d => ({
         id: d.id, branchId: d.branchId, cashSessionId: d.cashSessionId,
         customerId: d.customerId ?? undefined, docType: d.docType, status: d.status,
         folio: d.folio ?? undefined, subtotal: Number(d.subtotal), tax: Number(d.tax), total: Number(d.total),
+        discountTotal: Number(d.discountTotal), discountReason: d.discountReason ?? undefined,
         createdAt: d.createdAt.toISOString(), createdBy: d.createdBy,
       })),
     };
@@ -95,7 +96,7 @@ export class ReportService {
     const start = chileDayStart(days[0]!), end = chileDayStart(nextDay(today));
     const issued = { branchId: { in: branchIds }, status: 'ISSUED' as const, createdAt: { gte: start, lt: end } };
 
-    const [docs, top, openSessions, stocks] = await Promise.all([
+    const [docs, top, openSessions, stocks, incomingTransfers] = await Promise.all([
       this.prisma.salesDocument.findMany({ where: issued, select: { createdAt: true, total: true, docType: true } }),
       this.prisma.salesLine.groupBy({
         by: ['variantId'], where: { salesDocument: { ...issued, docType: { not: 'CREDIT_NOTE' } } },
@@ -106,6 +107,8 @@ export class ReportService {
         where: { branchId: { in: branchIds }, minQuantity: { not: null }, variant: { isActive: true } },
         select: { branchId: true, branch: { select: { name: true } }, variantId: true, quantity: true, minQuantity: true, variant: { select: { name: true, sku: true, product: { select: { name: true } } } } },
       }),
+      // Traslados enviados a estas sucursales que aún no se reciben.
+      this.prisma.stockTransfer.count({ where: { toBranchId: { in: branchIds }, status: 'IN_TRANSIT' } }),
     ]);
 
     const byDay = new Map(days.map(d => [d, { day: d, net: 0, transactions: 0 }]));
@@ -135,7 +138,7 @@ export class ReportService {
           quantity: Number(t._sum.quantity ?? 0), total: Number(t._sum.subtotal ?? 0) };
       }),
       openSessions,
-      lowStock: lowStock.slice(0, 10), lowStockCount: lowStock.length,
+      lowStock: lowStock.slice(0, 10), lowStockCount: lowStock.length, incomingTransfers,
     };
   }
 
@@ -172,6 +175,73 @@ export class ReportService {
         lowStockCount: Number(lowByBranch.find(l => l.branchId === b.id)?.n ?? 0),
       })),
     };
+  }
+
+  /**
+   * Ganancia del período: ventas netas (sin IVA, ya descontadas, menos notas de crédito)
+   * contra el costo neto. Usa el costo guardado en cada venta; las ventas anteriores a
+   * guardarlo usan el último costo de compra actual (marcadas como "estimado"). Las
+   * líneas sin ningún costo conocido se informan aparte y no entran en el margen.
+   */
+  async getProfitReport(branchIds: string[], from: string, to: string, groupBy: 'product' | 'category' | 'branch') {
+    const start = chileDayStart(from), end = chileDayStart(nextDay(to));
+    type Row = { branchId: string; variantId: string; units: number; gross: number; cost: number; grossWithoutCost: number; estimated: boolean };
+    const rows = branchIds.length === 0 ? [] : await this.prisma.$queryRaw<Row[]>`
+      SELECT d."branchId" AS "branchId", l."variantId" AS "variantId",
+        SUM(CASE WHEN d."docType" = 'CREDIT_NOTE' THEN -l.quantity ELSE l.quantity END)::float8 AS units,
+        SUM(CASE WHEN d."docType" = 'CREDIT_NOTE' THEN -l.subtotal ELSE l.subtotal END)::float8 AS gross,
+        COALESCE(SUM(CASE WHEN d."docType" = 'CREDIT_NOTE' THEN -1 ELSE 1 END * l.quantity * COALESCE(l."unitCost", v."lastPurchaseCost")), 0)::float8 AS cost,
+        SUM(CASE WHEN COALESCE(l."unitCost", v."lastPurchaseCost") IS NULL
+          THEN CASE WHEN d."docType" = 'CREDIT_NOTE' THEN -l.subtotal ELSE l.subtotal END ELSE 0 END)::float8 AS "grossWithoutCost",
+        BOOL_OR(l."unitCost" IS NULL AND v."lastPurchaseCost" IS NOT NULL) AS estimated
+      FROM sales_lines l
+      JOIN sales_documents d ON d.id = l."salesDocumentId"
+      JOIN variants v ON v.id = l."variantId"
+      WHERE d.status = 'ISSUED' AND d."branchId" = ANY(${branchIds})
+        AND d."createdAt" >= ${start} AND d."createdAt" < ${end}
+      GROUP BY d."branchId", l."variantId"`;
+
+    const [variants, branches] = await Promise.all([
+      this.prisma.variant.findMany({ where: { id: { in: [...new Set(rows.map(r => r.variantId))] } },
+        select: { id: true, name: true, sku: true, product: { select: { name: true, category: { select: { name: true } } } } } }),
+      this.prisma.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true } }),
+    ]);
+    const variantById = new Map(variants.map(v => [v.id, v]));
+    const branchName = new Map(branches.map(b => [b.id, b.name]));
+    const net = (gross: number) => gross / (1 + 0.19);
+
+    type Acc = { key: string; label: string; sublabel?: string; units: number; gross: number; cost: number; grossWithoutCost: number; estimated: boolean };
+    const groups = new Map<string, Acc>();
+    for (const row of rows) {
+      const v = variantById.get(row.variantId);
+      const productLabel = !v ? row.variantId : v.name && v.name !== 'Única' ? `${v.product.name} · ${v.name}` : v.product.name;
+      const [key, label, sublabel] =
+        groupBy === 'branch' ? [row.branchId, branchName.get(row.branchId) ?? row.branchId, undefined]
+        : groupBy === 'category' ? [v?.product.category?.name ?? '—', v?.product.category?.name ?? 'Sin categoría', undefined]
+        : [row.variantId, productLabel, v?.sku];
+      const acc = groups.get(key) ?? { key, label, sublabel, units: 0, gross: 0, cost: 0, grossWithoutCost: 0, estimated: false };
+      acc.units += row.units; acc.gross += row.gross; acc.cost += row.cost; acc.grossWithoutCost += row.grossWithoutCost;
+      acc.estimated ||= row.estimated;
+      groups.set(key, acc);
+    }
+    const shape = (a: Omit<Acc, 'key' | 'label'>) => {
+      const netRevenue = Math.round(net(a.gross));
+      const netWithCost = Math.round(net(a.gross - a.grossWithoutCost));
+      const cost = Math.round(a.cost);
+      const profit = netWithCost - cost;
+      return {
+        units: Math.round(a.units * 1000) / 1000, netRevenue, cost, profit,
+        marginPct: netWithCost > 0 ? Math.round(profit / netWithCost * 1000) / 10 : null,
+        netRevenueWithoutCost: Math.round(net(a.grossWithoutCost)), costEstimated: a.estimated,
+      };
+    };
+    const list = [...groups.values()].map(g => ({ key: g.key, label: g.label, sublabel: g.sublabel, ...shape(g) }))
+      .sort((a, b) => b.profit - a.profit || b.netRevenue - a.netRevenue);
+    const sum = [...groups.values()].reduce((t, g) => ({
+      units: t.units + g.units, gross: t.gross + g.gross, cost: t.cost + g.cost,
+      grossWithoutCost: t.grossWithoutCost + g.grossWithoutCost, estimated: t.estimated || g.estimated,
+    }), { units: 0, gross: 0, cost: 0, grossWithoutCost: 0, estimated: false });
+    return { from, to, groupBy, totals: shape(sum), rows: list };
   }
 
   async getDailySalesReport(branchId: string, date: string) {
