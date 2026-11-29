@@ -16,6 +16,7 @@ const ACTIONS: Record<string, string> = {
   CREATE_STOCK_TRANSFER: 'Traslado enviado', RECEIVE_STOCK_TRANSFER: 'Traslado recibido', CANCEL_STOCK_TRANSFER: 'Traslado anulado',
   CREATE_STOCK_COUNT: 'Conteo de inventario iniciado', APPLY_STOCK_COUNT: 'Conteo de inventario aplicado', CANCEL_STOCK_COUNT: 'Conteo de inventario anulado',
   CREATE_PRICE_LIST: 'Lista de precios creada', UPDATE_PRICE_LIST: 'Lista de precios editada',
+  IMPORT_CATALOG: 'Importación de productos',
   CREATE_PURCHASE: 'Factura de compra', UPDATE_PURCHASE: 'Edición de factura de compra',
   CREATE_PRODUCT: 'Producto creado', CREATE_QUICK_PRODUCT: 'Producto rápido', UPDATE_PRODUCT: 'Producto editado', DELETE_PRODUCT: 'Producto eliminado',
   CREATE_VARIANT_GROUP: 'Grupo creado', UPDATE_VARIANT_GROUP: 'Grupo editado', DELETE_VARIANT_GROUP: 'Grupo eliminado',
@@ -34,7 +35,7 @@ const ENTITIES: Record<string, string> = {
   SalesDocument: 'Venta', CashSession: 'Sesión de caja', CashMovement: 'Movimiento de caja', InventoryMovement: 'Movimiento de stock',
   VariantPrice: 'Precio', PurchaseInvoice: 'Factura de compra', Product: 'Producto', VariantGroup: 'Grupo de variantes',
   Variant: 'Variante', WholesaleTier: 'Tramo mayorista', ProductCategory: 'Categoría', Supplier: 'Proveedor',
-  Employee: 'Empleado', Customer: 'Cliente', User: 'Usuario', StockTransfer: 'Traslado', StockCount: 'Conteo de inventario', DiscountApproval: 'Autorización de descuento',
+  Employee: 'Empleado', Customer: 'Cliente', User: 'Usuario', StockTransfer: 'Traslado', StockCount: 'Conteo de inventario', DiscountApproval: 'Autorización de descuento', CatalogImport: 'Importación de productos',
   PriceList: 'Lista de precios', Company: 'Empresa', Branch: 'Local', CashRegister: 'Caja',
 };
 export default function AuditPage() {

@@ -108,6 +108,8 @@ export interface ApiClient {
 
   // Pricing
   getPriceLists(): Promise<import('@/types').PriceList[]>;
+  /** Carga masiva desde planilla: crea o actualiza por SKU/código de barras (ADMIN/MANAGER). */
+  importCatalog(input: import('@/types').CatalogImportInput): Promise<import('@/types').CatalogImportResult>;
   getVariantPrices(): Promise<VariantPrice[]>;
   setVariantPrice(variantId: string, priceListId: string, price: number): Promise<VariantPrice>;
   /** Quita el precio: el producto deja de verse y venderse en los locales con esa lista. */

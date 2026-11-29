@@ -1,5 +1,6 @@
 // src/modules/admin/pages/ProductCatalogPage.tsx
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { apiClient } from "@/api";
 import {
   Product,
@@ -16,6 +17,7 @@ import {
   Package2,
   Tag,
   Layers,
+  FileSpreadsheet,
 } from "lucide-react";
 
 import {
@@ -645,11 +647,14 @@ export default function ProductCatalogPage() {
 
   return (
     <div className="p-4 md:p-6 space-y-4">
-      <div className="flex items-center gap-2 mb-2">
+      <div className="flex flex-wrap items-center gap-2 mb-2">
         <Package2 className="w-5 h-5 text-primary" />
         <h1 className="text-xl font-semibold">
           Catálogo de productos
         </h1>
+        <Button asChild variant="outline" size="sm" className="ml-auto">
+          <Link to="/admin/importar"><FileSpreadsheet className="w-4 h-4 mr-1" aria-hidden="true" />Importar desde Excel</Link>
+        </Button>
       </div>
       <p className="text-sm text-muted-foreground mb-4">
         Administra productos, variantes y grupos mayoristas

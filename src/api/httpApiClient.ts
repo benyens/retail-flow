@@ -93,6 +93,7 @@ function qs(params: Record<string, string | undefined>): string {
 
 export class HttpApiClient implements ApiClient {
   getPriceLists(): Promise<import('@/types').PriceList[]> { return get('/price-lists'); }
+  importCatalog(input: import('@/types').CatalogImportInput): Promise<import('@/types').CatalogImportResult> { return post("/catalog/import", input); }
   getSalesReport(branchId: string, filters: import('@/types').SalesReportFilters): Promise<import('@/types').SalesReport> {
     return get(`/reports/sales${qs({ branchId, ...stringify(filters) })}`);
   }

@@ -81,6 +81,23 @@ function generateAutoSku(productName: string, variantName?: string): string {
 
 export class MockApiClient implements ApiClient {
   async getPriceLists() { return [...PRICE_LISTS]; }
+  /** Versión simple para el modo sin servidor: crea productos nuevos por SKU y no toca los existentes. */
+  async importCatalog(input: import('@/types').CatalogImportInput): Promise<import('@/types').CatalogImportResult> {
+    await delay(200);
+    const rows: import('@/types').CatalogImportRowResult[] = [];
+    for (const r of input.rows) {
+      const sku = r.sku?.trim() ?? '';
+      const exists = mockState.variants.find(v => (sku && v.sku === sku) || (r.barcode && v.barcode === r.barcode));
+      if (exists) { rows.push({ row: r.row, sku: exists.sku, name: r.name ?? '', action: 'unchanged', messages: ['Ya existe (modo de prueba: no se actualiza)'] }); continue; }
+      if (!r.name?.trim()) { rows.push({ row: r.row, sku, name: '', action: 'error', messages: ['Falta el nombre del producto'] }); continue; }
+      if (!input.dryRun) {
+        await this.createQuickProduct({ mode: 'NEW_PRODUCT', productName: r.name.trim(), sku: sku || undefined, barcode: r.barcode, salePrice: r.price ?? 0, lastPurchaseCost: r.cost, unit: r.unit, branchId: input.branchId } as QuickProductPayload);
+      }
+      rows.push({ row: r.row, sku: sku || '(se genera)', name: r.name.trim(), action: 'create', messages: ['Producto nuevo'] });
+    }
+    const count = (a: import('@/types').CatalogImportAction) => rows.filter(x => x.action === a).length;
+    return { dryRun: input.dryRun, created: count('create'), updated: 0, unchanged: count('unchanged'), errors: count('error'), rows };
+  }
   async getOverview(): Promise<import('@/types').Overview> {
     const branches = await this.getBranches();
     const parts = await Promise.all(branches.map(b => this.getDashboard(b.id)));

@@ -53,7 +53,7 @@ Cada módulo sigue el mismo patrón: `X.service.ts` (lógica de negocio + Prisma
 - `lookups/` — branches, cash registers, product categories (listas simples).
 - **Listas de precios por local**: `Branch.priceListId` (null = lista NORMAL `isDefault`). `branchPriceListId` (servidor `catalog/price-list.ts`, cliente `utils/prices.ts`) resuelve la lista. El POS cobra y `createSale` valida contra esa lista; sin precio ahí no se vende ahí. `GET /variants?branchId&assortment=1` = surtido del local (precio en su lista o stock ≠ 0). `PriceList.type` ya no es único: puede haber varias NORMAL; la MAYORISTA sigue siendo una.
 - `organization/` — empresa (datos del comprobante), alta/edición de sucursales y cajas, solo ADMIN. Una sucursal nueva trae `Caja 1` y se asigna a todos los ADMIN activos; no se desactiva una caja o sucursal con sesiones abiertas (409).
-- `catalog/` — products, variant groups, variants, `createQuickProduct`, precios, escalones mayoristas.
+- `catalog/` — products, variant groups, variants, `createQuickProduct`, precios, escalones mayoristas. `import.service.ts`: carga masiva (`POST /catalog/import`, ADMIN/MANAGER, hasta 500 filas por envío, `dryRun` para revisar). Busca por SKU y si no por código de barras; crea producto + grupo "Única" + variante, o actualiza solo los campos que trae la fila. El precio va a la lista elegida, el costo a `lastPurchaseCost` y el stock del archivo **reemplaza** el del local (bloquea la fila con `FOR UPDATE`, aplica la diferencia con `increment` y deja un movimiento ADJUSTMENT `CatalogImport`). Cada lote es una transacción.
 - `stock/` — inventario, movimientos, ajustes. `transfer.service.ts`: traslados entre locales (`StockTransfer`, IN_TRANSIT → RECEIVED/CANCELLED; el stock sale al enviar y entra al recibir, con faltantes). `count.service.ts`: toma de inventario (`StockCount`, un conteo OPEN por local; al aplicar suma `contado − systemQuantity`, la foto del stock al contar, para no pisar ventas hechas mientras se contaba).
 - `cash/` — sesiones de caja, cierre con arqueo, movimientos.
 - `sales/` — checkout del POS, anulación, notas de crédito, DTE stub.
@@ -97,7 +97,7 @@ cd server && npx tsc --noEmit    # backend
 npx tsc -p tsconfig.app.json --noEmit   # frontend, desde la raíz
 ```
 
-Corre ambos después de cualquier cambio. Hay más pruebas de integración en `server` (todas sobre una base migrada con seed): `npm run test:security`, `test:sessions` y `test:features` (traslados, descuentos, ganancia y toma de inventario; crea sucursales y usuarios `FEAT-…`). La generación Prisma, migración inicial y seed ya se verificaron contra PostgreSQL 16 local el 2026-09-13. Reporta cualquier fallo de migración o runtime aunque TypeScript pase.
+Corre ambos después de cualquier cambio. Hay más pruebas de integración en `server` (todas sobre una base migrada con seed): `npm run test:security`, `test:sessions`, `test:features` (traslados, descuentos y su autorización, ganancia y toma de inventario; crea sucursales y usuarios `FEAT-…`) y `test:extras` (importación de catálogo y lo que se sume; registros `EXT-…`). La generación Prisma, migración inicial y seed ya se verificaron contra PostgreSQL 16 local el 2026-09-13. Reporta cualquier fallo de migración o runtime aunque TypeScript pase.
 
 ## Interfaz en celular
 
@@ -118,6 +118,7 @@ Corre ambos después de cualquier cambio. Hay más pruebas de integración en `s
 - Tablas → tarjetas en celular: clase `table-cards` en `<table>` + `data-label` en cada `<td>` (`index.css`). `data-label=""` = celda de acciones.
 - Listado de facturas usa `searchPurchases` (filtros y paginación en el servidor); `getPurchases` queda para usos internos.
 - `/admin/traslados` (`TransfersPage`), `/admin/inventario[/:id]` (`StockCountPage`) y `/admin/ganancia` (`ProfitPage`), solo ADMIN/MANAGER. `components/ProductPicker.tsx` es el buscador compartido: Enter con código exacto (barras o SKU) agrega directo (pistolas lectoras), `5*código` indica cantidad, y tiene botón de cámara. En el conteo se ofrece todo el catálogo permitido del local (no solo su surtido).
+- `/admin/importar` (`ImportCatalogPage`, botón en Catálogo): lee la primera hoja con `xlsx` (cargado bajo demanda). Los CSV se decodifican como UTF-8 o Windows-1252 y se leen con `raw: true` para que "1.290" no se convierta en 1,29; `utils/catalogImport.ts` reconoce encabezados de otros sistemas, interpreta números chilenos y marca SKU/códigos repetidos en todo el archivo antes de enviar por lotes de 200.
 - `formatCurrency` muestra los negativos como `−$9.000` (Intl es-CL daría `$-9.000`).
 - Instalar dependencias del frontend en entornos sin acceso a `cdn.sheetjs.com` falla por `xlsx`; en Vercel funciona normal.
 

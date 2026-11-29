@@ -680,3 +680,55 @@ export interface ProfitReport {
   totals: ProfitFigures;
   rows: ProfitRow[];
 }
+
+// ============ Importación de catálogo ============
+
+/** Una fila de la planilla ya leída. Los campos vacíos no cambian nada al actualizar. */
+export interface CatalogImportRow {
+  /** Número de fila en el archivo (para ubicar errores). */
+  row: number;
+  sku?: string;
+  barcode?: string;
+  name?: string;
+  variantName?: string;
+  category?: string;
+  unit?: string;
+  /** Precio de venta con IVA (en la lista elegida). */
+  price?: number;
+  /** Costo neto (queda como último costo de compra). */
+  cost?: number;
+  /** Stock en el local elegido: fija el valor, no suma. */
+  stock?: number;
+  minStock?: number;
+}
+
+export interface CatalogImportInput {
+  /** true = solo revisar qué pasaría, sin guardar. */
+  dryRun: boolean;
+  /** Si es false, los productos que ya existen (por SKU o código de barras) no se tocan. */
+  updateExisting: boolean;
+  priceListId?: string;
+  branchId?: string;
+  /** Hasta 500 por envío. */
+  rows: CatalogImportRow[];
+}
+
+export type CatalogImportAction = 'create' | 'update' | 'unchanged' | 'error';
+
+export interface CatalogImportRowResult {
+  row: number;
+  sku: string;
+  name: string;
+  action: CatalogImportAction;
+  messages: string[];
+}
+
+export interface CatalogImportResult {
+  dryRun: boolean;
+  created: number;
+  updated: number;
+  unchanged: number;
+  errors: number;
+  rows: CatalogImportRowResult[];
+}
+
