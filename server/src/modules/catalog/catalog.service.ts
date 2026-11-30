@@ -253,6 +253,9 @@ export class CatalogService {
     if (await this.prisma.quoteLine.count({ where: { variantId: id } })) {
       throw new CatalogConflictError("La variante aparece en cotizaciones; desactívala (isActive: false) en vez de eliminarla");
     }
+    if (await this.prisma.stockLoss.count({ where: { variantId: id } })) {
+      throw new CatalogConflictError("La variante tiene mermas registradas; desactívala (isActive: false) en vez de eliminarla");
+    }
     await this.prisma.variant.delete({ where: { id } });
   }
 

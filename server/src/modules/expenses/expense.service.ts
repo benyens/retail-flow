@@ -78,7 +78,7 @@ export class ExpenseService {
     const monthFrom = new Date(`${month}-01T00:00:00Z`);
     // Ventas: el mes se toma en horario de Chile (un margen de un día cubre el desfase).
     const salesFrom = new Date(from.getTime() - 86_400_000), salesTo = new Date(to.getTime() + 86_400_000);
-    const [sales, expenses, byCategory, cash] = await Promise.all([
+    const [sales, expenses, byCategory, cash, losses] = await Promise.all([
       this.prisma.$queryRaw<{ month: string; gross: Prisma.Decimal | null; cost: Prisma.Decimal | null; gross_without_cost: Prisma.Decimal | null }[]>`
         SELECT to_char(d."createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Santiago', 'YYYY-MM') AS month,
           SUM(CASE WHEN d."docType" = 'CREDIT_NOTE' THEN -l.subtotal ELSE l.subtotal END) AS gross,
@@ -101,19 +101,26 @@ export class ExpenseService {
         WHERE r."branchId" = ANY(${branchIds}::text[]) AND m.type = 'OUT' AND m.concept IN ('PETTY_CASH_EXPENSE', 'BONUS_AGUINALDO')
           AND m."createdAt" >= ${salesFrom} AND m."createdAt" < ${salesTo}
         GROUP BY 1`,
+      // Mermas (no anuladas) a su costo del momento; lo que no tenía costo no suma.
+      this.prisma.$queryRaw<{ month: string; total: Prisma.Decimal | null }[]>`
+        SELECT to_char("createdAt" AT TIME ZONE 'UTC' AT TIME ZONE 'America/Santiago', 'YYYY-MM') AS month, SUM(quantity * "unitCost") AS total
+        FROM stock_losses
+        WHERE "branchId" = ANY(${branchIds}::text[]) AND "voidedAt" IS NULL AND "createdAt" >= ${salesFrom} AND "createdAt" < ${salesTo}
+        GROUP BY 1`,
     ]);
     const salesBy = new Map(sales.map(r => [r.month, r]));
     const expBy = new Map(expenses.map(r => [r.month, Number(r.total)]));
     const cashBy = new Map(cash.map(r => [r.month, Number(r.total)]));
+    const lossBy = new Map(losses.map(r => [r.month, Number(r.total ?? 0)]));
     const months = Array.from({ length: 6 }, (_, i) => shiftMonth(first, i)).map(m => {
       const s = salesBy.get(m);
       const gross = Number(s?.gross ?? 0), cost = Number(s?.cost ?? 0), withoutCost = Number(s?.gross_without_cost ?? 0);
       const netRevenue = Math.round(gross / IVA);
       const grossProfit = Math.round((gross - withoutCost) / IVA - cost);
-      const registered = expBy.get(m) ?? 0, fromCash = cashBy.get(m) ?? 0;
+      const registered = expBy.get(m) ?? 0, fromCash = cashBy.get(m) ?? 0, lost = Math.round(lossBy.get(m) ?? 0);
       return {
         month: m, netRevenue, cost: Math.round(cost), grossProfit, netRevenueWithoutCost: Math.round(withoutCost / IVA),
-        expenses: Math.round(registered), cashExpenses: Math.round(fromCash), result: Math.round(grossProfit - registered - fromCash),
+        expenses: Math.round(registered), cashExpenses: Math.round(fromCash), losses: lost, result: Math.round(grossProfit - registered - fromCash - lost),
       };
     });
     const { month: _current, ...current } = months[months.length - 1]!;

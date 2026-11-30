@@ -877,6 +877,48 @@ export interface VatReport {
   history: { month: string; netSales: number; debit: number; credit: number; result: number }[];
 }
 
+// ============ Mermas ============
+
+export type StockLossReason = 'EXPIRED' | 'DAMAGED' | 'THEFT' | 'INTERNAL_USE' | 'OTHER';
+export interface StockLossTotals {
+  count: number;
+  units: number;
+  /** A costo (último costo de compra al momento de la baja). */
+  value: number;
+  /** Bajas de productos sin costo conocido (no suman al valor). */
+  withoutCost: number;
+}
+export interface StockLossItem {
+  id: string;
+  branchId: string;
+  branchName: string;
+  variantId: string;
+  sku: string;
+  productName: string;
+  quantity: number;
+  reason: StockLossReason;
+  unitCost: number | null;
+  value: number | null;
+  notes?: string;
+  /** Viene de dar de baja un lote en Vencimientos (se corrige allá). */
+  fromLot: boolean;
+  createdAt: string;
+  createdByName: string;
+  voidedAt?: string;
+  voidedByName?: string;
+}
+export interface StockLossReport {
+  from: string;
+  to: string;
+  /** Sin contar las anuladas. */
+  totals: StockLossTotals;
+  byReason: (StockLossTotals & { reason: StockLossReason })[];
+  /** Los 15 productos que más se pierden (a costo). */
+  byProduct: { variantId: string; productName: string; sku: string; units: number; value: number }[];
+  /** Hasta 500, las más nuevas primero (incluye anuladas). */
+  items: StockLossItem[];
+}
+
 // ============ Resumen del día ============
 
 export interface DaySummary {
@@ -1287,6 +1329,8 @@ export interface MonthResult {
   expenses: number;
   /** Gastos pagados con plata de la caja (caja chica y bonos). */
   cashExpenses: number;
+  /** Mermas del mes a su costo (vencidos, dañados, robos…). */
+  losses: number;
   result: number;
 }
 

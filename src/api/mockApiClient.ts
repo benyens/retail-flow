@@ -1472,6 +1472,12 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
   async writeOffStockLot(_id: string, _input: { quantity: number; notes?: string }): Promise<{ id: string; quantity: number; stock: number; closed: boolean }> { throw new Error('No disponible en el modo de prueba'); }
   async updateStockLot(_id: string, _patch: { quantity?: number; expiryDate?: string; notes?: string | null }): Promise<{ id: string; quantity: number; expiryDate: string; closed: boolean }> { throw new Error('No disponible en el modo de prueba'); }
   async closeStockLot(_id: string): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
+  async getStockLosses(filters: { branchId?: string; from: string; to: string; reason?: import('@/types').StockLossReason }): Promise<import('@/types').StockLossReport> {
+    await delay(100);
+    return { from: filters.from, to: filters.to, totals: { count: 0, units: 0, value: 0, withoutCost: 0 }, byReason: [], byProduct: [], items: [] };
+  }
+  async registerStockLoss(_input: { branchId: string; reason: import('@/types').StockLossReason; notes?: string; lines: { variantId: string; quantity: number }[] }): Promise<{ movementId: string; count: number }> { throw new Error('No disponible en el modo de prueba'); }
+  async voidStockLoss(_id: string): Promise<{ id: string; stock: number }> { throw new Error('No disponible en el modo de prueba'); }
   async getExpenses(_filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').Expense[]> { await delay(100); return []; }
   async createExpense(_input: import('@/types').ExpenseInput): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
   async deleteExpense(_id: string): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
@@ -1480,7 +1486,7 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
     const [y, m] = filters.month.split('-').map(Number) as [number, number];
     const months = Array.from({ length: 6 }, (_, i) => ({
       month: new Date(Date.UTC(y, m - 6 + i, 1)).toISOString().slice(0, 7),
-      netRevenue: 0, cost: 0, grossProfit: 0, netRevenueWithoutCost: 0, expenses: 0, cashExpenses: 0, result: 0,
+      netRevenue: 0, cost: 0, grossProfit: 0, netRevenueWithoutCost: 0, expenses: 0, cashExpenses: 0, losses: 0, result: 0,
     }));
     return { ...months[5]!, today: new Date().toISOString().slice(0, 10), byCategory: [], months };
   }

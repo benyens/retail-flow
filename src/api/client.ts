@@ -283,6 +283,14 @@ export interface ApiClient {
   /** Quita el aviso del lote. */
   closeStockLot(id: string): Promise<{ id: string }>;
 
+  // Mermas (ADMIN/MANAGER)
+  /** Mermas del período (días de Chile); sin branchId, de todas las sucursales del usuario. */
+  getStockLosses(filters: { branchId?: string; from: string; to: string; reason?: import('@/types').StockLossReason }): Promise<import('@/types').StockLossReport>;
+  /** Da de baja productos del stock con un motivo (una sola merma con varias líneas). */
+  registerStockLoss(input: { branchId: string; reason: import('@/types').StockLossReason; notes?: string; lines: { variantId: string; quantity: number }[] }): Promise<{ movementId: string; count: number }>;
+  /** Anula una merma registrada por error: devuelve las unidades al stock. */
+  voidStockLoss(id: string): Promise<{ id: string; stock: number }>;
+
   // Gastos del local (ADMIN/MANAGER)
   /** Gastos entre dos días (AAAA-MM-DD); sin branchId, de todas las sucursales del usuario. */
   getExpenses(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').Expense[]>;

@@ -140,6 +140,15 @@ export class LotService {
           lines: { create: [{ variantId: lot.variantId, quantity: -q, previousStock: Number(after.quantity) + q, newStock: Number(after.quantity) }] },
         },
       });
+      // También queda como merma (vencido) para el reporte de pérdidas, con el costo de hoy.
+      const cost = await tx.variant.findUnique({ where: { id: lot.variantId }, select: { lastPurchaseCost: true } });
+      await tx.stockLoss.create({
+        data: {
+          branchId: lot.branchId, variantId: lot.variantId, quantity: q, reason: "EXPIRED", unitCost: cost?.lastPurchaseCost ?? null,
+          notes: `Lote que vencía el ${ymd(lot.expiryDate)}${input.notes?.trim() ? `: ${input.notes.trim()}` : ""}`,
+          movementId: movement.id, lotId: id, createdBy: actorId,
+        },
+      });
       const closed = await tx.stockLot.updateMany({ where: { id, quantity: { lte: 0 } }, data: { closedAt: new Date(), closedReason: "WRITTEN_OFF" } });
       const updated = await tx.stockLot.findUniqueOrThrow({ where: { id } });
       await AuditService.log(tx, {

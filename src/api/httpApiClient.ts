@@ -312,6 +312,13 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
     return put(`/stock-lots/${encodeURIComponent(id)}`, patch);
   }
   closeStockLot(id: string): Promise<{ id: string }> { return post(`/stock-lots/${encodeURIComponent(id)}/close`, {}); }
+  getStockLosses(filters: { branchId?: string; from: string; to: string; reason?: import('@/types').StockLossReason }): Promise<import('@/types').StockLossReport> {
+    return get(`/stock-losses${qs({ branchId: filters.branchId, from: filters.from, to: filters.to, reason: filters.reason })}`);
+  }
+  registerStockLoss(input: { branchId: string; reason: import('@/types').StockLossReason; notes?: string; lines: { variantId: string; quantity: number }[] }): Promise<{ movementId: string; count: number }> {
+    return post('/stock-losses', input);
+  }
+  voidStockLoss(id: string): Promise<{ id: string; stock: number }> { return post(`/stock-losses/${encodeURIComponent(id)}/void`, {}); }
   getExpenses(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').Expense[]> {
     return get(`/expenses${qs({ branchId: filters.branchId, from: filters.from, to: filters.to })}`);
   }

@@ -536,7 +536,7 @@ try {
   {
     type Sheet = { name: string; columns: { header: string; kind: string }[]; rows: (string | number | null)[][] };
     const bk = await req(admin.token, 'GET', `/backup?from=${chileToday}&to=${chileToday}`) as { branches: string[]; sheets: Sheet[] };
-    assert.deepEqual(bk.sheets.map((x) => x.name), ['Productos', 'Precios mayoristas', 'Stock', 'Clientes', 'Proveedores', 'Ventas', 'Detalle ventas', 'Compras', 'Gastos', 'Movimientos de caja', 'Cierres de caja', 'Fiado']); checks++;
+    assert.deepEqual(bk.sheets.map((x) => x.name), ['Productos', 'Precios mayoristas', 'Stock', 'Clientes', 'Proveedores', 'Ventas', 'Detalle ventas', 'Compras', 'Gastos', 'Movimientos de caja', 'Cierres de caja', 'Fiado', 'Mermas']); checks++;
     assert.deepEqual([...bk.branches].sort(), [`${run}-A`, `${run}-B`]); checks++;
     assert.equal(bk.sheets.every((x) => x.rows.every((r) => r.length === x.columns.length)), true); checks++;
     const sheetOf = (b: { sheets: Sheet[] }, name: string) => {
@@ -556,6 +556,11 @@ try {
     assert.equal(ventas.cell(ventas.rows[0], 'Fecha'), chileStamp(docsDb[0].createdAt)); checks++;                  // hora de Chile
     assert.equal(ventas.rows.reduce((t, r) => t + Number(ventas.cell(r, 'Total')), 0), docsDb.reduce((t, d) => t + Number(d.total), 0)); checks++;
     assert.equal(ventas.columns.find((c) => c.header === 'Fecha')?.kind, 'datetime'); checks++;
+    const mermas = sheetOf(bk, 'Mermas');
+    const lossesDb = await app.prisma.stockLoss.findMany({ where: { branchId: both }, orderBy: { createdAt: 'asc' } });
+    assert.deepEqual([mermas.rows.length, lossesDb.length > 0], [lossesDb.length, true]); checks++;              // las bajas de lotes de vencimientos
+    assert.deepEqual([mermas.cell(mermas.rows[0], 'Motivo'), mermas.cell(mermas.rows[0], 'Origen')], ['Vencido', 'Vencimientos']); checks++;
+    assert.equal(sheetOf(bk, 'Cierres de caja').columns.some((c) => c.header === 'Diferencia tarjetas'), true); checks++;
     const detalle = sheetOf(bk, 'Detalle ventas');
     assert.equal(detalle.rows.length, await app.prisma.salesLine.count({ where: { salesDocument: { branchId: both } } })); checks++;
     assert.equal(detalle.rows.some((r) => detalle.cell(r, 'Promoción') === `${run} 2x1`), true); checks++;
@@ -854,7 +859,64 @@ try {
     await req(admin.token, 'GET', '/reports/vat?month=2026-13', undefined, 422);
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA).`);
+  // ---------------- Mermas ----------------
+  {
+    await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: B.id, dryRun: false, rows: [
+      { row: 2, sku: `${run}-L1`, name: `${run} Yogurt`, price: 990, cost: 1000, stock: 10 },
+      { row: 3, sku: `${run}-L2`, name: `${run} Pan`, price: 1500, cost: 500, stock: 5 },
+      { row: 4, sku: `${run}-L3`, name: `${run} Bolsa`, price: 100, stock: 5 },
+    ] });
+    const lv = new Map((await app.prisma.variant.findMany({ where: { sku: { in: [`${run}-L1`, `${run}-L2`, `${run}-L3`] } } })).map((v) => [v.sku.slice(-2), v]));
+    const stockOf = async (key: string) => Number((await app.prisma.stock.findUniqueOrThrow({ where: { branchId_variantId: { branchId: B.id, variantId: lv.get(key)!.id } } })).quantity);
+    const lossBody = (lines: [string, number][], reason = 'DAMAGED') => ({ branchId: B.id, reason, notes: 'Se cayó la caja', lines: lines.map(([k, quantity]) => ({ variantId: lv.get(k)!.id, quantity })) });
+    const reg = await req(mgrB.token, 'POST', '/stock-losses', lossBody([['L1', 3], ['L2', 1], ['L3', 1]]), 201);
+    assert.deepEqual([reg.count, await stockOf('L1'), await stockOf('L2'), await stockOf('L3')], [3, 7, 4, 4]); checks++;
+    const mv = await app.prisma.inventoryMovement.findUniqueOrThrow({ where: { id: reg.movementId }, include: { lines: true } });
+    assert.deepEqual([mv.type, mv.referenceType, mv.lines.length, mv.lines.every((l) => Number(l.quantity) < 0)], ['ADJUSTMENT', 'StockLoss', 3, true]); checks++;
+    await req(mgrB.token, 'POST', '/stock-losses', lossBody([['L1', 8]]), 409);                   // no alcanza
+    assert.equal(await stockOf('L1'), 7); checks++;
+    await req(mgrB.token, 'POST', '/stock-losses', lossBody([['L1', 1], ['L1', 1]]), 409);          // repetido
+    await req(mgrB.token, 'POST', '/stock-losses', lossBody([['L1', 0]]), 422);
+    await req(mgrB.token, 'POST', '/stock-losses', lossBody([['L1', 1]], 'LOST'), 422);
+    await req(cashier.token, 'POST', '/stock-losses', lossBody([['L1', 1]]), 403);
+    await req(mgrB.token, 'POST', '/stock-losses', { ...lossBody([['L1', 1]]), branchId: A.id }, 403);
+    type LossReport = { totals: { count: number; units: number; value: number; withoutCost: number }; byReason: { reason: string; count: number; value: number }[];
+      byProduct: { sku: string; value: number }[]; items: { id: string; sku: string; reason: string; value: number | null; fromLot: boolean; voidedAt?: string; createdByName: string }[] };
+    const rep = await req(mgrB.token, 'GET', `/stock-losses?branchId=${B.id}&from=${chileToday}&to=${chileToday}`) as LossReport;
+    const damaged = rep.byReason.find((r) => r.reason === 'DAMAGED');
+    assert.deepEqual([damaged?.count, damaged?.value], [3, 3500]); checks++;                         // B también tiene bajas de lotes
+    assert.deepEqual([rep.totals.count, rep.totals.value], [rep.items.filter((i) => !i.voidedAt).length, rep.items.reduce((t, i) => t + (i.value ?? 0), 0)]); checks++;
+    assert.equal(rep.totals.withoutCost >= 1, true); checks++;
+    assert.equal(rep.byProduct.some((p) => p.sku === `${run}-L1` && p.value === 3000), true); checks++;
+    // Las bajas de lotes vencidos (sección vencimientos) aparecen como merma "vencido" y no se anulan aquí.
+    const lotLoss = rep.items.find((i) => i.fromLot);
+    assert.equal(lotLoss?.reason, 'EXPIRED'); checks++;
+    await req(mgrB.token, 'POST', `/stock-losses/${lotLoss!.id}/void`, undefined, 409);
+    await req(admin.token, 'POST', '/stock-losses', { branchId: A.id, reason: 'INTERNAL_USE', lines: [{ variantId: lv.get('L3')!.id, quantity: 1 }] }, 409); // en A no hay
+    await req(mgrB.token, 'GET', `/stock-losses?branchId=${A.id}&from=${chileToday}&to=${chileToday}`, undefined, 403);
+    await req(admin.token, 'GET', `/stock-losses?branchId=${A.id}&from=${chileToday}&to=2020-01-01`, undefined, 422);
+    // Anular devuelve el stock y la saca del reporte; dos veces no.
+    const l1 = rep.items.find((i) => i.sku === `${run}-L1`)!;
+    const aVariant = await app.prisma.stock.findFirstOrThrow({ where: { branchId: A.id, quantity: { gte: 2 } } });
+    const regA = await req(admin.token, 'POST', '/stock-losses', { branchId: A.id, reason: 'INTERNAL_USE', lines: [{ variantId: aVariant.variantId, quantity: 1 }] }, 201);
+    const lossInA = await app.prisma.stockLoss.findFirstOrThrow({ where: { movementId: regA.movementId } });
+    await req(mgrB.token, 'POST', `/stock-losses/${lossInA.id}/void`, undefined, 403);               // otro local
+    await req(admin.token, 'POST', `/stock-losses/${lossInA.id}/void`);
+    await req(mgrB.token, 'POST', `/stock-losses/${l1.id}/void`);
+    assert.equal(await stockOf('L1'), 10); checks++;
+    await req(mgrB.token, 'POST', `/stock-losses/${l1.id}/void`, undefined, 409);
+    const rep2 = await req(mgrB.token, 'GET', `/stock-losses?branchId=${B.id}&from=${chileToday}&to=${chileToday}`) as LossReport;
+    const damaged2 = rep2.byReason.find((r) => r.reason === 'DAMAGED');
+    assert.deepEqual([damaged2?.count, damaged2?.value, rep2.totals.value, rep2.items.find((i) => i.id === l1.id)?.voidedAt !== undefined], [2, 500, rep.totals.value - 3000, true]); checks++;
+    // El resultado del mes descuenta las mermas a costo.
+    const res = await req(mgrB.token, 'GET', `/reports/results?branchId=${B.id}&month=${chileToday.slice(0, 7)}`);
+    assert.equal(res.losses, rep2.totals.value); checks++;
+    assert.equal(res.result, res.grossProfit - res.expenses - res.cashExpenses - res.losses); checks++;
+    await req(admin.token, 'DELETE', `/variants/${lv.get('L2')!.id}`, undefined, 409);
+    assert.equal(await app.prisma.auditLog.count({ where: { action: { in: ['REGISTER_STOCK_LOSS', 'VOID_STOCK_LOSS'] }, userId: mgrB.user.id } }), 2); checks++;
+  }
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

@@ -57,7 +57,7 @@ export default function ExpensesPage() {
 
   if (!selectedBranch) return <p className="p-8 text-muted-foreground">Selecciona una sucursal.</p>;
   const r = results.data?.month === month ? results.data : undefined;
-  const totalExpenses = r ? r.expenses + r.cashExpenses : 0;
+  const totalExpenses = r ? r.expenses + r.cashExpenses + r.losses : 0;
   const running = month >= thisMonth;
   const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["expenses"] }), qc.invalidateQueries({ queryKey: ["monthly-results"] })]);
   const scopeName = scope === "all" ? "Todos tus locales" : selectedBranch.name;
@@ -106,9 +106,9 @@ export default function ExpensesPage() {
               <p className="text-xs text-muted-foreground mt-1">Venta neta {formatCurrency(r.netRevenue)} − costo {formatCurrency(r.cost)}</p>
             </CardContent></Card>
             <Card><CardContent className="pt-5">
-              <p className="text-sm text-muted-foreground">Gastos</p>
+              <p className="text-sm text-muted-foreground">{r.losses ? "Gastos y mermas" : "Gastos"}</p>
               <p className="text-2xl font-semibold tabular-nums mt-1">{formatCurrency(totalExpenses)}</p>
-              <p className="text-xs text-muted-foreground mt-1">{formatCurrency(r.expenses)} registrados + {formatCurrency(r.cashExpenses)} desde la caja</p>
+              <p className="text-xs text-muted-foreground mt-1">{formatCurrency(r.expenses)} registrados + {formatCurrency(r.cashExpenses)} desde la caja{r.losses ? ` + ${formatCurrency(r.losses)} en mermas` : ""}</p>
             </CardContent></Card>
             <Card className={cn(r.result < 0 && "border-destructive/50")}><CardContent className="pt-5">
               <p className="text-sm text-muted-foreground">Resultado {running ? "(mes en curso)" : "del mes"}</p>
@@ -130,6 +130,7 @@ export default function ExpensesPage() {
                     ["= Ganancia bruta", r.grossProfit, "font-semibold"],
                     ["− Gastos registrados aquí", -r.expenses, ""],
                     ["− Gastos pagados con la caja", -r.cashExpenses, ""],
+                    ["− Mermas (a costo)", -r.losses, ""],
                     ["= Resultado", r.result, cn("font-semibold", tone(r.result))],
                   ] as const).map(([label, value, cls]) => (
                     <div key={label} className={cn("flex justify-between gap-3 py-2", cls)}>
@@ -139,13 +140,16 @@ export default function ExpensesPage() {
                 </dl>
                 <div className="text-xs text-muted-foreground space-y-1 mt-3">
                   <p>Lo que sale de la caja como «Gasto menor» o «Aguinaldo» ya se suma solo: no lo registres de nuevo. Los adelantos a trabajadores no se suman (son parte del sueldo).</p>
-                  <p>La ganancia es sin IVA; los gastos se cuentan por lo que pagaste.</p>
+                  <p>La ganancia es sin IVA; los gastos se cuentan por lo que pagaste y las mermas (vencidos, dañados, robos, consumo interno) a su costo.</p>
                   {r.netRevenueWithoutCost > 0 && (
                     <p className="text-amber-700 dark:text-amber-400">
                       {formatCurrency(r.netRevenueWithoutCost)} de venta neta son de productos sin costo registrado y no entran en la ganancia. Se arregla registrando sus facturas de compra.
                     </p>
                   )}
-                  <p><Link to="/admin/ganancia" className="underline underline-offset-2">Ver la ganancia por producto</Link></p>
+                  <p className="flex flex-wrap gap-x-4">
+                    <Link to="/admin/ganancia" className="underline underline-offset-2">Ver la ganancia por producto</Link>
+                    <Link to="/admin/mermas" className="underline underline-offset-2">Ver las mermas</Link>
+                  </p>
                 </div>
               </CardContent>
             </Card>
@@ -232,7 +236,7 @@ export default function ExpensesPage() {
           <h2 id="months-title" className="text-lg font-semibold">Últimos 6 meses</h2>
           <div className="md:border md:rounded-lg md:overflow-x-auto">
             <table className="table-cards w-full text-sm">
-              <thead className="bg-muted"><tr>{["Mes", "Venta neta", "Ganancia bruta", "Gastos", "Resultado"].map((h, i) => <th key={h} className={cn("p-3", i ? "text-right" : "text-left")}>{h}</th>)}</tr></thead>
+              <thead className="bg-muted"><tr>{["Mes", "Venta neta", "Ganancia bruta", "Gastos y mermas", "Resultado"].map((h, i) => <th key={h} className={cn("p-3", i ? "text-right" : "text-left")}>{h}</th>)}</tr></thead>
               <tbody>
                 {[...results.data.months].reverse().map((m) => (
                   <tr key={m.month} className={cn("border-t", m.month === month && "bg-muted/50")}>
@@ -243,7 +247,7 @@ export default function ExpensesPage() {
                     </td>
                     <td data-label="Venta neta" className="p-3 text-right tabular-nums">{formatCurrency(m.netRevenue)}</td>
                     <td data-label="Ganancia bruta" className="p-3 text-right tabular-nums">{formatCurrency(m.grossProfit)}</td>
-                    <td data-label="Gastos" className="p-3 text-right tabular-nums">{formatCurrency(m.expenses + m.cashExpenses)}</td>
+                    <td data-label="Gastos y mermas" className="p-3 text-right tabular-nums">{formatCurrency(m.expenses + m.cashExpenses + m.losses)}</td>
                     <td data-label="Resultado" className="p-3 text-right">
                       <div className="min-w-0 sm:min-w-28">
                         <span className={cn("tabular-nums font-medium", tone(m.result))}>{formatCurrency(m.result)}</span>

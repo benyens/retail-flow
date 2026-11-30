@@ -1,6 +1,7 @@
 import type { PrismaClient } from "@prisma/client";
 import { AuditService } from "./audit.service.js";
 import { chileDayStart } from "./report.service.js";
+import { REASON_LABEL } from "../stock/loss.service.js";
 
 export class BackupTooLargeError extends Error {
   readonly statusCode = 422;
@@ -95,7 +96,7 @@ export class BackupService {
     const priceOf = new Map(prices.map((p) => [`${p.variantId}|${p.priceListId}`, Number(p.price)]));
     const listsWithPrices = new Set(prices.map((p) => p.priceListId));
 
-    const [docs, purchases, expenses, movements, sessions, entries] = await Promise.all([
+    const [docs, purchases, expenses, movements, sessions, entries, losses] = await Promise.all([
       this.prisma.salesDocument.findMany({
         where: { createdAt: inRange, branchId: inBranches }, orderBy: { createdAt: "asc" },
         include: { lines: true, payments: true, cashSession: { select: { cashRegisterId: true } } },
@@ -108,6 +109,7 @@ export class BackupService {
       }),
       this.prisma.cashSession.findMany({ where: { closedAt: inRange, cashRegister: { branchId: inBranches } }, include: { cashRegister: true }, orderBy: { closedAt: "asc" } }),
       this.prisma.customerAccountEntry.findMany({ where: { createdAt: inRange, branchId: inBranches }, orderBy: { createdAt: "asc" } }),
+      this.prisma.stockLoss.findMany({ where: { createdAt: inRange, branchId: inBranches }, orderBy: { createdAt: "asc" } }),
     ]);
 
     type V = (typeof variants)[number];
@@ -236,6 +238,9 @@ export class BackupService {
         ["Esperado", "money", (s) => Number(s.expectedCash)],
         ["Contado", "money", (s) => num(s.declaredCash)],
         ["Diferencia", "money", (s) => num(s.difference)],
+        ["Tarjetas sistema", "money", (s) => num(s.cardExpected)],
+        ["Tarjetas máquina", "money", (s) => num(s.cardDeclared)],
+        ["Diferencia tarjetas", "money", (s) => num(s.cardDifference)],
         ["Nota", "text", (s) => s.closingNotes ?? null],
       ]),
       sheet("Fiado", entries, [
@@ -247,6 +252,20 @@ export class BackupService {
         ["Monto", "money", (e) => Number(e.amount)],
         ["Deuda después", "money", (e) => Number(e.balanceAfter)],
         ["Nota", "text", (e) => e.notes ?? null],
+      ]),
+      sheet("Mermas", losses, [
+        ["Fecha", "datetime", (l) => at(l.createdAt)],
+        ["Local", "text", (l) => branchName.get(l.branchId) ?? null],
+        ["SKU", "text", (l) => variantById.get(l.variantId)?.sku ?? null],
+        ["Producto", "text", (l) => { const v = variantById.get(l.variantId); return v ? label(v) : l.variantId; }],
+        ["Motivo", "text", (l) => REASON_LABEL[l.reason]],
+        ["Cantidad", "number", (l) => Number(l.quantity)],
+        ["Costo neto unitario", "money", (l) => num(l.unitCost)],
+        ["Valor a costo", "money", (l) => (l.unitCost == null ? null : Math.round(Number(l.quantity) * Number(l.unitCost)))],
+        ["Nota", "text", (l) => l.notes ?? null],
+        ["Registró", "text", (l) => userName.get(l.createdBy) ?? null],
+        ["Origen", "text", (l) => (l.lotId ? "Vencimientos" : "Mermas")],
+        ["Estado", "text", (l) => (l.voidedAt ? "Anulada" : "Vigente")],
       ]),
     ];
 
