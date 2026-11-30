@@ -39,10 +39,11 @@ export function daySummaryText(s: DaySummary): string {
       lines.push(`${c.registerName} (${c.userName}): ${cash}${card}`);
     }
   }
-  if (s.movements.out || s.expenses.total) {
+  if (s.movements.out || s.expenses.total || s.losses?.count) {
     lines.push("");
     if (s.movements.out) add("Salidas de caja", s.movements.out);
     if (s.expenses.total) add("Gastos anotados", s.expenses.total);
+    if (s.losses?.count) lines.push(`Mermas: ${formatCurrency(s.losses.value)} a costo (${s.losses.count} ${s.losses.count === 1 ? "baja" : "bajas"})`);
   }
   if (s.account.charged || s.account.paid) lines.push(`Fiado: vendido ${formatCurrency(s.account.charged)} · abonado ${formatCurrency(s.account.paid)}`);
   if (s.products.length) {

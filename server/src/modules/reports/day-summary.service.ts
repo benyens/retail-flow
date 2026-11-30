@@ -1,3 +1,4 @@
+import type { StockLossReason } from "@prisma/client";
 import type { PrismaClient } from '@prisma/client';
 import { ReportService, chileDayStart, nextDay } from './report.service.js';
 
@@ -7,6 +8,25 @@ import { ReportService, chileDayStart, nextDay } from './report.service.js';
  * cajas (con cuadratura de efectivo y tarjetas), movimientos de caja, gastos, fiado y compras.
  * Usa los mismos cálculos que el reporte de ventas y el de ganancia, para que los números calcen.
  */
+type LossRow = { quantity: unknown; unitCost: unknown; reason: StockLossReason; variant: { name: string; product: { name: string } } };
+/** Mermas del día: total a costo, cuántas no tenían costo y las más caras primero. */
+function lossSummary(rows: LossRow[]) {
+  const items = rows.map((r) => {
+    const quantity = Number(r.quantity), cost = r.unitCost == null ? null : Number(r.unitCost);
+    const v = r.variant;
+    return {
+      productName: v.name && v.name !== 'Única' && v.name !== v.product.name ? `${v.product.name} · ${v.name}` : v.product.name,
+      quantity, reason: r.reason, value: cost == null ? null : Math.round(quantity * cost),
+    };
+  });
+  return {
+    count: items.length,
+    value: items.reduce((t, i) => t + (i.value ?? 0), 0),
+    withoutCost: items.filter((i) => i.value == null).length,
+    items: [...items].sort((a, b) => (b.value ?? -1) - (a.value ?? -1)).slice(0, 10),
+  };
+}
+
 export class DaySummaryService {
   private readonly reports: ReportService;
 
@@ -19,7 +39,7 @@ export class DaySummaryService {
     const dayOnly = { gte: new Date(`${date}T00:00:00Z`), lt: new Date(`${nextDay(date)}T00:00:00Z`) };
     const issuedSales = { branchId, status: 'ISSUED' as const, docType: { not: 'CREDIT_NOTE' as const }, createdAt: created };
 
-    const [branch, sales, byCategory, byProduct, taxByType, lineDiscounts, voided, cashierRows, sessions, movements, expenses, account, purchases] = await Promise.all([
+    const [branch, sales, byCategory, byProduct, taxByType, lineDiscounts, voided, cashierRows, sessions, movements, expenses, account, purchases, losses] = await Promise.all([
       this.prisma.branch.findUniqueOrThrow({ where: { id: branchId }, select: { name: true } }),
       this.reports.getSalesReport(branchId, { from: date, to: date, limit: 0 }),
       this.reports.getProfitReport([branchId], date, date, 'category'),
@@ -40,6 +60,11 @@ export class DaySummaryService {
       this.prisma.expense.findMany({ where: { branchId, date: dayOnly }, orderBy: { createdAt: 'asc' } }),
       this.prisma.customerAccountEntry.groupBy({ by: ['type'], where: { branchId, createdAt: created }, _sum: { amount: true } }),
       this.prisma.purchaseInvoice.aggregate({ where: { branchId, invoiceDate: dayOnly }, _count: { _all: true }, _sum: { total: true } }),
+      // Mermas del día que siguen vigentes (las anuladas no cuentan), a su costo del momento.
+      this.prisma.stockLoss.findMany({
+        where: { branchId, createdAt: created, voidedAt: null },
+        include: { variant: { select: { name: true, product: { select: { name: true } } } } }, orderBy: { createdAt: 'asc' },
+      }),
     ]);
 
     const userIds = [...new Set([...cashierRows.map((c) => c.createdBy), ...sessions.map((s) => s.userId)])];
@@ -88,6 +113,7 @@ export class DaySummaryService {
       // Los abonos se guardan en negativo (bajan la deuda): aquí van en positivo.
       account: { charged: Math.round(sum('CHARGE')), paid: Math.round(Math.abs(sum('PAYMENT'))) },
       purchases: { count: purchases._count._all, total: Math.round(Number(purchases._sum.total ?? 0)) },
+      losses: lossSummary(losses),
     };
   }
 }

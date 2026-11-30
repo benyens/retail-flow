@@ -964,6 +964,8 @@ export interface DaySummary {
   /** Fiado: cargado (ventas fiadas) y abonado. */
   account: { charged: number; paid: number };
   purchases: { count: number; total: number };
+  /** Mermas del día no anuladas, a costo; `items` son las 10 de más valor. */
+  losses?: { count: number; value: number; withoutCost: number; items: { productName: string; quantity: number; reason: StockLossReason; value: number | null }[] };
 }
 
 // ============ Garantías ============

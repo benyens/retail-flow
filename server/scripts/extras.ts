@@ -922,6 +922,14 @@ try {
     const res = await req(mgrB.token, 'GET', `/reports/results?branchId=${B.id}&month=${chileToday.slice(0, 7)}`);
     assert.equal(res.losses, rep2.totals.value); checks++;
     assert.equal(res.result, res.grossProfit - res.expenses - res.cashExpenses - res.losses); checks++;
+    // El resumen del día las trae (sin las anuladas), de la más cara a la más barata.
+    const daySum = await req(mgrB.token, 'GET', `/reports/day-summary?branchId=${B.id}&date=${chileToday}`) as { losses: { count: number; value: number; withoutCost: number; items: { productName: string; value: number | null; reason: string }[] } };
+    const activeB = await app.prisma.stockLoss.findMany({ where: { branchId: B.id, voidedAt: null } });
+    assert.deepEqual([daySum.losses.count, daySum.losses.value, daySum.losses.withoutCost],
+      [activeB.length, rep2.totals.value, activeB.filter((l) => l.unitCost == null).length]); checks++;
+    assert.equal(daySum.losses.items.some((i) => i.productName === `${run} Yogurt`), false); checks++;            // la anulada no aparece
+    const values = daySum.losses.items.map((i) => i.value ?? -1);
+    assert.deepEqual(values, [...values].sort((x, y) => y - x)); checks++;
     await req(admin.token, 'DELETE', `/variants/${lv.get('L2')!.id}`, undefined, 409);
     assert.equal(await app.prisma.auditLog.count({ where: { action: { in: ['REGISTER_STOCK_LOSS', 'VOID_STOCK_LOSS'] }, userId: mgrB.user.id } }), 2); checks++;
   }

@@ -6,6 +6,7 @@ import { apiClient } from "@/api";
 import { formatCurrency, getCashMovementConceptLabel, getPaymentMethodLabel } from "@/utils/format";
 import { PAYMENT_ORDER, cashDiff, longDate } from "@/utils/daySummary";
 import { Button } from "@/components/ui/button";
+import { lossReasonLabel } from "@/utils/stockLosses";
 
 const PAPER_PREF = "day_summary_paper";
 const time = (iso: string) => new Intl.DateTimeFormat("es-CL", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(iso));
@@ -93,6 +94,14 @@ export default function DaySummaryPrintPage() {
               <p className="font-bold">Movimientos y gastos</p>
               {s.movements.items.map((m, i) => <div key={i}>{row(`${time(m.createdAt)} ${getCashMovementConceptLabel(m.concept)}${m.reason ? `: ${m.reason}` : ""}`, `${m.type === "OUT" ? "−" : "+"}${formatCurrency(m.amount)}`)}</div>)}
               {s.expenses.items.map((e, i) => <div key={`e${i}`}>{row(`Gasto: ${e.description}`, formatCurrency(e.amount))}</div>)}
+            </>
+          )}
+          {!!s.losses?.count && (
+            <>
+              {hr}
+              <p className="font-bold">Mermas ({s.losses.count})</p>
+              {s.losses.items.map((l, i) => <div key={i}>{row(`${l.productName} × ${qty(l.quantity)} · ${lossReasonLabel(l.reason)}`, l.value != null ? formatCurrency(l.value) : "s/costo")}</div>)}
+              {row("Total a costo", formatCurrency(s.losses.value), true)}
             </>
           )}
           {(s.account.charged > 0 || s.account.paid > 0) && (<>{hr}{row("Fiado vendido / abonado", `${formatCurrency(s.account.charged)} / ${formatCurrency(s.account.paid)}`)}</>)}

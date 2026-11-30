@@ -9,6 +9,7 @@ import type { DaySummary } from "@/types";
 import { formatCurrency, getCashMovementConceptLabel, getPaymentMethodLabel } from "@/utils/format";
 import { PAYMENT_ORDER, cashDiff, daySummaryText, longDate, shiftDay } from "@/utils/daySummary";
 import { expenseCategoryLabel } from "@/utils/expenses";
+import { lossReasonLabel } from "@/utils/stockLosses";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -207,6 +208,23 @@ function SummaryBody({ s }: { s: DaySummary }) {
             Entradas {formatCurrency(s.movements.in)} · salidas {formatCurrency(s.movements.out)}{s.expenses.total ? ` · gastos anotados ${formatCurrency(s.expenses.total)}` : ""}
           </p>
         </Section>
+
+        {!!s.losses?.count && (
+          <Section title="Mermas">
+            <ul className="space-y-1 text-sm">
+              {s.losses.items.map((l, i) => (
+                <li key={i} className="flex justify-between gap-3">
+                  <span className="min-w-0 break-words">{l.productName} <span className="text-muted-foreground">× {qty(l.quantity)} · {lossReasonLabel(l.reason)}</span></span>
+                  <span className="tabular-nums shrink-0">{l.value != null ? formatCurrency(l.value) : <span className="text-muted-foreground">sin costo</span>}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">
+              {s.losses.count} {s.losses.count === 1 ? "baja" : "bajas"} · {formatCurrency(s.losses.value)} a costo{s.losses.count > s.losses.items.length ? ` (se muestran las ${s.losses.items.length} de más valor)` : ""}
+              {" · "}<Link to={`/admin/mermas`} className="underline underline-offset-2">Ver mermas</Link>
+            </p>
+          </Section>
+        )}
       </div>
 
       <p className="text-sm text-muted-foreground">

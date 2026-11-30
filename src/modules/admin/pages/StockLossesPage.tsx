@@ -14,14 +14,8 @@ import { Card, CardContent } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Filter, exportCsv, localDay, selectClass } from "@/components/ui/data-tools";
 import { cn } from "@/lib/utils";
+import { LOSS_REASONS } from "@/utils/stockLosses";
 
-const LOSS_REASONS: Record<StockLossReason, { label: string; hint: string }> = {
-  EXPIRED: { label: "Vencido", hint: "Pasó la fecha" },
-  DAMAGED: { label: "Dañado o roto", hint: "Se cayó, se rompió, llegó malo" },
-  THEFT: { label: "Robo o pérdida", hint: "Falta y no se sabe dónde está" },
-  INTERNAL_USE: { label: "Consumo interno", hint: "Lo usó el local o el personal" },
-  OTHER: { label: "Otro", hint: "Explícalo en la nota" },
-};
 const REASON_KEYS = Object.keys(LOSS_REASONS) as StockLossReason[];
 
 const qty = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 3 });
