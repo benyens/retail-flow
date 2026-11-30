@@ -854,6 +854,29 @@ export interface ReorderReport {
   groups: ReorderGroup[];
 }
 
+// ============ IVA del mes ============
+
+export interface VatTotals { count: number; net: number; tax: number; total: number }
+export interface VatReport {
+  /** AAAA-MM */
+  month: string;
+  branches: { id: string; name: string }[];
+  sales: { boletas: VatTotals; facturas: VatTotals; creditNotes: VatTotals };
+  /** Facturas de compra ingresadas (por su fecha). */
+  purchases: VatTotals;
+  /** Ventas netas (sin IVA) − notas de crédito: base del PPM. */
+  netSales: number;
+  /** IVA de ventas − IVA de notas de crédito. */
+  debit: number;
+  /** IVA de las facturas de compra. */
+  credit: number;
+  /** débito − crédito (negativo = remanente a favor). */
+  result: number;
+  byBranch: { branchId: string; branchName: string; netSales: number; debit: number; credit: number; result: number }[];
+  /** Los 6 meses hasta el pedido, del más antiguo al más nuevo. */
+  history: { month: string; netSales: number; debit: number; credit: number; result: number }[];
+}
+
 // ============ Resumen del día ============
 
 export interface DaySummary {

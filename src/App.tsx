@@ -52,6 +52,7 @@ const PromotionsPage = lazy(() => import("@/modules/admin/pages/PromotionsPage")
 const SalesPatternsPage = lazy(() => import("@/modules/admin/pages/SalesPatternsPage"));
 const DeadStockPage = lazy(() => import("@/modules/admin/pages/DeadStockPage"));
 const BackupPage = lazy(() => import("@/modules/admin/pages/BackupPage"));
+const VatPage = lazy(() => import("@/modules/admin/pages/VatPage"));
 const LabelsPrintPage = lazy(() => import("@/pages/LabelsPrintPage"));
 
 const queryClient = new QueryClient();
@@ -189,6 +190,7 @@ function AppRoutes() {
           <Route path="admin/users" element={<UsersPage />} />
           <Route path="admin/sucursales" element={<OrganizationPage />} />
           <Route path="admin/respaldo" element={<BackupPage />} />
+          <Route path="admin/iva" element={<VatPage />} />
         </Route>
       </Route>
       

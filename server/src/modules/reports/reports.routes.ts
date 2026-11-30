@@ -4,6 +4,7 @@ import { ReportService } from "./report.service.js";
 import { ReorderService } from "./reorder.service.js";
 import { DeadStockService } from "./dead-stock.service.js";
 import { DaySummaryService } from "./day-summary.service.js";
+import { VatService } from "./vat.service.js";
 import { PatternsService } from "./patterns.service.js";
 import { BackupService, BackupTooLargeError } from "./backup.service.js";
 import { AuditService } from "./audit.service.js";
@@ -130,6 +131,14 @@ export async function reportsRoutes(fastify: FastifyInstance) {
     const parsed = z.object({ branchId: z.string().min(1) }).safeParse(request.query);
     if (!parsed.success) return reply.status(422).send({ error: 'VALIDATION_ERROR', message: 'branchId es requerido' });
     return reportService.getDashboard(parsed.data.branchId);
+  });
+
+  // IVA estimado del mes (débito de ventas − crédito de compras), solo ADMIN, de sus locales.
+  const vat = new VatService(fastify.prisma);
+  fastify.get("/api/v1/reports/vat", { preHandler: [fastify.authenticate, fastify.authorize(["ADMIN"])] }, async (request, reply) => {
+    const parsed = z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Mes inválido (AAAA-MM)") }).safeParse(request.query);
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
+    return vat.month(request.user.branchIds, parsed.data.month);
   });
 
   // Resumen del día de un local (para imprimir o mandar por WhatsApp).

@@ -1425,6 +1425,11 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
     return { from: filters.from, to: filters.to, totals: { tickets: 0, sales: 0, average: 0 }, heatmap: [],
       byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, tickets: 0, sales: 0 })), byWeekday: Array.from({ length: 7 }, (_, i) => ({ dow: i + 1, tickets: 0, sales: 0 })), cashiers: [] };
   }
+  async getVatReport(month: string): Promise<import('@/types').VatReport> {
+    await delay(60);
+    const t = { count: 0, net: 0, tax: 0, total: 0 };
+    return { month, branches: [], sales: { boletas: t, facturas: t, creditNotes: t }, purchases: t, netSales: 0, debit: 0, credit: 0, result: 0, byBranch: [], history: [] };
+  }
   async getDaySummary(branchId: string, date: string): Promise<import('@/types').DaySummary> {
     await delay(60);
     const zero = { CASH: 0, CARD: 0, TRANSFER: 0, CHECK: 0, OTHER: 0, ACCOUNT: 0 };

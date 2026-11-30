@@ -238,6 +238,8 @@ export interface ApiClient {
 
   /** Ventas por hora y día de la semana, y desempeño por cajero/a (ADMIN/MANAGER). */
   getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns>;
+  /** IVA estimado de un mes (solo ADMIN, sus locales): débito de ventas − crédito de compras. */
+  getVatReport(month: string): Promise<import('@/types').VatReport>;
   /** Resumen de un día de un local (ADMIN/MANAGER): ventas, pagos, ganancia, cajas, movimientos y gastos. */
   getDaySummary(branchId: string, date: string): Promise<import('@/types').DaySummary>;
   /** Lo vendido por folio, RUT o nombre del cliente, con su garantía (locales del usuario). */

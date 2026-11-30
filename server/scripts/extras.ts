@@ -816,7 +816,45 @@ try {
     await req(admin.token, 'GET', `/reports/day-summary?branchId=${A.id}&date=hoy`, undefined, 422);
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día).`);
+  // ---------------- IVA del mes ----------------
+  {
+    const month = chileToday.slice(0, 7);
+    type T = { count: number; net: number; tax: number; total: number };
+    type Vat = { month: string; sales: { boletas: T; facturas: T; creditNotes: T }; purchases: T; netSales: number; debit: number; credit: number; result: number;
+      byBranch: { branchId: string; debit: number; credit: number }[]; history: { month: string; debit: number; credit: number; result: number; netSales: number }[] };
+    const v = await req(admin.token, 'GET', `/reports/vat?month=${month}`) as Vat;
+    const chileMonth = (d: Date) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit' }).formatToParts(d).map((x) => [x.type, x.value]));
+      return `${p.year}-${p.month}`;
+    };
+    const docs = await app.prisma.salesDocument.findMany({ where: { branchId: { in: [A.id, B.id] }, status: 'ISSUED' } });
+    const buys = await app.prisma.purchaseInvoice.findMany({ where: { branchId: { in: [A.id, B.id] } } });
+    const expected = (m: string) => {
+      const list = docs.filter((d) => chileMonth(d.createdAt) === m);
+      const sum = (type: string, field: 'tax' | 'subtotal') => list.filter((d) => d.docType === type).reduce((t, d) => t + Number(d[field]), 0);
+      const credit = buys.filter((b) => b.invoiceDate.toISOString().slice(0, 7) === m).reduce((t, b) => t + Number(b.tax), 0);
+      const debit = Math.round(sum('BOLETA', 'tax') + sum('FACTURA', 'tax') - sum('CREDIT_NOTE', 'tax'));
+      return { debit, credit: Math.round(credit), netSales: Math.round(sum('BOLETA', 'subtotal') + sum('FACTURA', 'subtotal') - sum('CREDIT_NOTE', 'subtotal')),
+        boletas: Math.round(sum('BOLETA', 'tax')), creditNotes: Math.round(sum('CREDIT_NOTE', 'tax')) };
+    };
+    const e = expected(month);
+    assert.deepEqual([v.sales.boletas.tax, v.sales.creditNotes.tax, v.debit, v.credit, v.netSales], [e.boletas, e.creditNotes, e.debit, e.credit, e.netSales]); checks++;
+    assert.equal(v.result, v.debit - v.credit); checks++;
+    assert.equal(v.debit > 0 && v.credit > 0, true); checks++;
+    assert.equal(Math.abs(v.byBranch.reduce((t, b) => t + b.debit, 0) - v.debit) <= 2 && Math.abs(v.byBranch.reduce((t, b) => t + b.credit, 0) - v.credit) <= 2, true); checks++;
+    assert.deepEqual(v.history.map((h) => h.month).slice(-1), [month]); checks++;
+    assert.equal(v.history.length, 6); checks++;
+    for (const h of v.history) {
+      const x = expected(h.month);
+      assert.deepEqual([h.debit, h.credit, h.netSales], [x.debit, x.credit, x.netSales], h.month); checks++;
+    }
+    assert.equal(v.history.filter((h) => h.month !== month && (h.debit !== 0 || h.credit !== 0)).length >= 1, true); checks++;   // la venta de hace 100 días o la factura de hace 40
+    await req(mgrB.token, 'GET', `/reports/vat?month=${month}`, undefined, 403);
+    await req(cashier.token, 'GET', `/reports/vat?month=${month}`, undefined, 403);
+    await req(admin.token, 'GET', '/reports/vat?month=2026-13', undefined, 422);
+  }
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

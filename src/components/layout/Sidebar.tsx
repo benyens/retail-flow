@@ -4,6 +4,7 @@ import { useApp } from '@/state/AppContext';
 import { cn } from '@/lib/utils';
 import {
   DatabaseBackup,
+  Landmark,
   CalendarCheck,
   ShieldCheck,
   PackageX,
@@ -85,6 +86,7 @@ const adminLinks = [
   { to: '/admin/audit', icon: Shield, label: 'Auditoría' },
   { to: '/admin/users', icon: Settings, label: 'Usuarios' },
   { to: '/admin/sucursales', icon: Building, label: 'Empresa y locales' },
+  { to: '/admin/iva', icon: Landmark, label: 'IVA del mes' },
   { to: '/admin/respaldo', icon: DatabaseBackup, label: 'Respaldo en Excel' },
 ];
 
@@ -182,7 +184,7 @@ export default function Sidebar({ className, onNavigate }: { className?: string;
               Administración
             </p>
             <div className="space-y-1">
-              {adminLinks.filter(link => auth.user?.role === "ADMIN" || !["/admin/users", "/admin/audit", "/admin/sucursales", "/admin/respaldo"].includes(link.to)).map(link => (
+              {adminLinks.filter(link => auth.user?.role === "ADMIN" || !["/admin/users", "/admin/audit", "/admin/sucursales", "/admin/respaldo", "/admin/iva"].includes(link.to)).map(link => (
                 <NavLink
                   key={link.to}
                   to={link.to}
