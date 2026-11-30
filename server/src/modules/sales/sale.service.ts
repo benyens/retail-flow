@@ -1,5 +1,7 @@
 import { branchPriceListId } from "../catalog/price-list.js";
 import type { PrismaClient } from "@prisma/client";
+import { computePromotions } from "../../shared/promotion-engine.js";
+import { loadActivePromotions } from "./promotion.service.js";
 import { AuditService } from "../reports/audit.service.js";
 import { chargeAccount, creditAccount } from "./customer-account.service.js";
 
@@ -109,6 +111,17 @@ export class SaleService {
       // Pesos que el cajero descuenta por sobre su tope (sumando todas las líneas): solo
       // pasan con una autorización de encargado que los cubra.
       let excess = 0;
+      // Promociones vigentes: el servidor calcula cuánto descuenta cada una (mismo motor que
+      // la caja) y ese monto no cuenta para el tope del cajero ni pide motivo.
+      const promos = await loadActivePromotions(tx, branchId);
+      const promoMap = promos.length
+        ? computePromotions(lines.map((l) => ({
+          variantId: l.variantId, categoryId: variants.find((v) => v.id === l.variantId)?.product.categoryId ?? null,
+          quantity: l.quantity, unitPrice: l.unitPrice, normalPrice: l.priceSource === "NORMAL",
+        })), promos)
+        : new Map<string, { promotionId: string; name: string; discount: number }>();
+      const promoPart = (variantId: string, discount: number) => Math.min(discount, promoMap.get(variantId)?.discount ?? 0);
+      let promoCovered = 0;
       for (const line of lines) {
         const variant = variants.find(v => v.id === line.variantId);
         if (!variant?.isActive || !variant.product.isActive || variant.variantGroupId !== line.variantGroupId ||
@@ -120,7 +133,9 @@ export class SaleService {
         if (!Number.isInteger(discount) || discount < 0 || discount > gross) throw new SaleConflictError('Descuento de línea inválido');
         if (line.subtotal !== gross - discount) throw new SaleConflictError('Subtotal de línea inválido');
         // Tolerancia de redondeo: el descuento al total se reparte por línea en pesos enteros.
-        if (actor.role === 'CASHIER') excess += Math.max(0, discount - Math.ceil(gross * cashierCap / 100));
+        const promoDiscount = promoPart(line.variantId, discount);
+        promoCovered += promoDiscount;
+        if (actor.role === 'CASHIER') excess += Math.max(0, discount - promoDiscount - Math.ceil(gross * cashierCap / 100));
         discountTotal += discount;
         if (line.priceSource === 'MANUAL') {
           if (actor.role === 'CASHIER') throw new SaleConflictError('Un precio manual requiere administrador o encargado');
@@ -135,7 +150,8 @@ export class SaleService {
           }
         }
       }
-      const reason = discountReason?.trim();
+      const promoNames = [...new Set(lines.filter((l) => promoPart(l.variantId, l.discountAmount ?? 0) > 0).map((l) => promoMap.get(l.variantId)!.name))];
+      const reason = discountReason?.trim() || (discountTotal > 0 && discountTotal <= promoCovered ? `Promoción: ${promoNames.join(", ")}` : undefined);
       if (discountTotal > 0 && !reason) throw new SaleConflictError('Indica el motivo del descuento');
       let approval: { id: string; approverId: string } | null = null;
       if (excess > 0) {
@@ -184,6 +200,9 @@ export class SaleService {
               wholesaleUnitPriceApplied: l.wholesaleUnitPriceApplied, discountAmount: l.discountAmount ?? 0, subtotal: l.subtotal,
               // Costo neto del momento (último costo de compra) para el reporte de ganancia.
               unitCost: variants.find(v => v.id === l.variantId)?.lastPurchaseCost ?? null,
+              ...(promoPart(l.variantId, l.discountAmount ?? 0) > 0
+                ? { promotionId: promoMap.get(l.variantId)!.promotionId, promoDiscount: promoPart(l.variantId, l.discountAmount ?? 0) }
+                : {}),
             })),
           },
           payments: { create: payments.map((p) => ({ cashSessionId: sessionId, method: p.method, amount: p.amount, reference: p.reference })) },
@@ -276,10 +295,13 @@ export class SaleService {
         lines: true, payments: true,
       },
     });
-    const [cashier, variants] = await Promise.all([
+    const promotionIds = [...new Set(doc.lines.map(l => l.promotionId).filter((id): id is string => !!id))];
+    const [cashier, variants, promotions] = await Promise.all([
       this.prisma.user.findUnique({ where: { id: doc.createdBy }, select: { name: true } }),
       this.prisma.variant.findMany({ where: { id: { in: doc.lines.map(l => l.variantId) } }, include: { product: true } }),
+      promotionIds.length ? this.prisma.promotion.findMany({ where: { id: { in: promotionIds } }, select: { id: true, name: true } }) : [],
     ]);
+    const promoName = new Map(promotions.map(p => [p.id, p.name]));
     const variantMap = new Map(variants.map(v => [v.id, v]));
     const cashPaid = doc.payments.filter(p => p.method === 'CASH').reduce((n, p) => n + Number(p.amount), 0);
     return {
@@ -294,6 +316,7 @@ export class SaleService {
         name: !v ? l.variantId : v.name && v.name !== 'Única' ? `${v.product.name} · ${v.name}` : v.product.name,
         sku: v?.sku ?? '', quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), subtotal: Number(l.subtotal), priceSource: l.priceSource,
         discountAmount: Number(l.discountAmount),
+        promotionName: l.promotionId ? promoName.get(l.promotionId) : undefined,
       }; }),
       payments: doc.payments.map(toPaymentDTO), cashPaid,
     };

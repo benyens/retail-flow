@@ -44,6 +44,7 @@ model Branch {
   expenses          Expense[]
   stockLots         StockLot[]
   quotes            Quote[]
+  promotionBranches PromotionBranch[]
 
   @@index([priceListId])
   @@map("branches")
@@ -89,7 +90,8 @@ model ProductCategory {
   description String?
   isActive    Boolean @default(true)
 
-  products Product[]
+  products   Product[]
+  promotions Promotion[]
 
   @@map("product_categories")
 }
@@ -153,6 +155,7 @@ model Variant {
   countLines    StockCountLine[]
   stockLots     StockLot[]
   quoteLines    QuoteLine[]
+  promotionItems PromotionItem[]
 
   @@index([variantGroupId])
   @@map("variants")
@@ -493,6 +496,9 @@ model SalesLine {
   subtotal                  Decimal     @db.Decimal(12, 2)
   /// Costo neto unitario al momento de vender (último costo de compra); base del reporte de ganancia.
   unitCost                  Decimal?    @db.Decimal(12, 2)
+  /// Promoción que aplicó el servidor y cuánto del descuento le corresponde (no cuenta para el tope del cajero).
+  promotionId               String?
+  promoDiscount             Decimal?    @db.Decimal(12, 2)
 
   salesDocument SalesDocument @relation(fields: [salesDocumentId], references: [id], onDelete: Cascade)
 
@@ -919,5 +925,68 @@ model QuoteLine {
 
   @@index([quoteId])
   @@map("quote_lines")
+}
+
+enum PromotionType {
+  /// Lleve N, pague M (2x1, 3x2): por cada grupo de N, las M−N unidades más baratas gratis.
+  BUY_X_PAY_Y
+  /// N unidades por $X (con IVA).
+  X_FOR_PRICE
+  /// % de descuento.
+  PERCENT_OFF
+}
+
+/// Promoción automática en la caja. Solo a precio normal (no se suma al mayorista ni a un
+/// precio manual) y cada producto entra en una sola promoción por venta: si calza en varias,
+/// gana la que más descuenta (ver promotion.service.ts y src/utils/promotions.ts, que calculan
+/// igual).
+model Promotion {
+  id          String        @id @default(cuid())
+  name        String
+  type        PromotionType
+  buyQty      Int?
+  payQty      Int?
+  bundlePrice Decimal?      @db.Decimal(12, 2)
+  percent     Decimal?      @db.Decimal(5, 2)
+  /// Toda una categoría; si es null, los productos de `items`.
+  categoryId  String?
+  /// Días (medianoche UTC) en horario de Chile, ambos incluidos.
+  startsOn    DateTime
+  endsOn      DateTime
+  isActive    Boolean       @default(true)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  createdBy   String
+
+  category ProductCategory?  @relation(fields: [categoryId], references: [id])
+  items    PromotionItem[]
+  branches PromotionBranch[]
+
+  @@index([isActive, endsOn])
+  @@map("promotions")
+}
+
+model PromotionItem {
+  promotionId String
+  variantId   String
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  variant   Variant   @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@id([promotionId, variantId])
+  @@index([variantId])
+  @@map("promotion_items")
+}
+
+/// Locales donde vale la promoción; sin filas, en todos.
+model PromotionBranch {
+  promotionId String
+  branchId    String
+
+  promotion Promotion @relation(fields: [promotionId], references: [id], onDelete: Cascade)
+  branch    Branch    @relation(fields: [branchId], references: [id], onDelete: Cascade)
+
+  @@id([promotionId, branchId])
+  @@map("promotion_branches")
 }
 

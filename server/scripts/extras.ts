@@ -467,7 +467,56 @@ try {
   const sumQ = await req(mgrB.token, 'GET', `/cash-sessions/${sq.id}/summary`);
   await req(mgrB.token, 'POST', `/cash-sessions/${sq.id}/close`, { declaredCash: sumQ.expectedCash });
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones).`);
+  // ---------------- Promociones ----------------
+  const promoBody = (extra: Record<string, unknown> = {}) => ({ name: `${run} 2x1`, type: 'BUY_X_PAY_Y', buyQty: 2, payQty: 1, variantIds: [vx.id], branchIds: [A.id], startsOn: cday(0), endsOn: cday(7), ...extra });
+  await req(cashier.token, 'POST', '/promotions', promoBody(), 403);
+  await req(mgrB.token, 'POST', '/promotions', promoBody(), 403);                                    // local ajeno
+  await req(mgrB.token, 'POST', '/promotions', promoBody({ branchIds: [] }), 403);                   // todos los locales: solo admin
+  await req(admin.token, 'POST', '/promotions', promoBody({ payQty: 2 }), 422);
+  await req(admin.token, 'POST', '/promotions', promoBody({ variantIds: [] }), 422);
+  await req(admin.token, 'POST', '/promotions', promoBody({ endsOn: cday(-1) }), 422);
+  const promoA = await req(admin.token, 'POST', '/promotions', promoBody(), 201);
+  const promoB = await req(mgrB.token, 'POST', '/promotions', promoBody({ name: `${run} 50% B`, type: 'PERCENT_OFF', percent: 50, branchIds: [B.id] }), 201);
+  const activeA = await req(cashier.token, 'GET', `/promotions/active?branchId=${A.id}`) as { id: string; description: string }[];
+  assert.deepEqual(activeA.filter((p) => [promoA.id, promoB.id].includes(p.id)).map((p) => [p.id, p.description]), [[promoA.id, 'Lleve 2, pague 1']]); checks++;
+  await req(cashier.token, 'GET', `/promotions/active?branchId=${B.id}`, undefined, 403);
+  // El cajero vende 2x1 sin autorización ni motivo: la promoción no cuenta para su tope.
+  const promoLine = (qty: number, discount: number) => ({ variantId: vx.id, variantGroupId: vx.variantGroupId, quantity: qty, unitPrice: 1000, priceSource: 'NORMAL', discountAmount: discount, subtotal: qty * 1000 - discount });
+  await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: A.id, dryRun: false, rows: [{ row: 2, sku: X, stock: 10 }] });
+  const csP = await req(cashier.token, 'POST', '/cash-sessions', { cashRegisterId: register.id, initialFund: 0 }, 201);
+  const promoSaleBody = (qty: number, discount: number, extra: Record<string, unknown> = {}) =>
+    ({ branchId: A.id, sessionId: csP.id, customerId: null, docType: 'BOLETA', lines: [promoLine(qty, discount)], payments: [{ method: 'CASH', amount: qty * 1000 - discount }], ...extra });
+  const promoSale = await req(cashier.token, 'POST', '/sales', promoSaleBody(2, 1000), 201);
+  const pl = await app.prisma.salesLine.findFirstOrThrow({ where: { salesDocumentId: promoSale.document.id } });
+  assert.deepEqual([pl.promotionId, Number(pl.promoDiscount)], [promoA.id, 1000]); checks++;
+  const promoDoc = await app.prisma.salesDocument.findUniqueOrThrow({ where: { id: promoSale.document.id } });
+  assert.equal(promoDoc.discountReason, `Promoción: ${run} 2x1`); checks++;
+  // Encima de la promo, el cajero tiene su tope normal.
+  const capP = (await req(cashier.token, 'GET', '/settings/pos')).maxCashierDiscountPct as number;
+  await req(cashier.token, 'POST', '/sales', promoSaleBody(2, 1000 + Math.ceil(2000 * capP / 100) + 10, { discountReason: 'Extra' }), 409);
+  await req(cashier.token, 'POST', '/sales', promoSaleBody(2, 1000 + Math.ceil(2000 * capP / 100), { discountReason: 'Cliente frecuente' }), 201);
+  // La de B no vale en A, y pausada no aplica.
+  await req(cashier.token, 'POST', '/sales', promoSaleBody(1, 500, { discountReason: 'Promo de B' }), 409);
+  await req(admin.token, 'POST', `/promotions/${promoA.id}/active`, { isActive: false });
+  await req(cashier.token, 'POST', '/sales', promoSaleBody(2, 1000, { discountReason: 'Sin promo' }), 409);
+  await req(admin.token, 'POST', `/promotions/${promoA.id}/active`, { isActive: true });
+  // Listado con lo vendido; una promoción usada no se borra.
+  const promoList = await req(admin.token, 'GET', '/promotions') as { id: string; status: string; usage: { units: number; discount: number } }[];
+  const rowA = promoList.find((p) => p.id === promoA.id);
+  assert.deepEqual([rowA?.status, rowA?.usage.units, rowA?.usage.discount], ['ACTIVE', 4, 2000]); checks++;
+  await req(admin.token, 'DELETE', `/promotions/${promoA.id}`, undefined, 409);
+  assert.equal((await req(mgrB.token, 'GET', '/promotions')).some((p: { id: string }) => p.id === promoA.id), false); checks++;
+  await req(mgrB.token, 'PUT', `/promotions/${promoA.id}`, promoBody({ branchIds: [B.id] }), 403);
+  await req(mgrB.token, 'DELETE', `/promotions/${promoB.id}`);
+  const promoReceipt = await req(cashier.token, 'GET', `/sales/${promoSale.document.id}/receipt`);
+  assert.equal(promoReceipt.lines[0].promotionName, `${run} 2x1`); checks++;
+  await app.prisma.promotion.update({ where: { id: promoA.id }, data: { endsOn: new Date(`${cday(-1)}T00:00:00Z`) } });
+  assert.equal((await req(cashier.token, 'GET', `/promotions/active?branchId=${A.id}`)).some((p: { id: string }) => p.id === promoA.id), false); checks++;
+  assert.equal(await app.prisma.auditLog.count({ where: { entityType: 'Promotion', entityId: { in: [promoA.id, promoB.id] } } }) >= 5, true); checks++;
+  const sumP = await req(cashier.token, 'GET', `/cash-sessions/${csP.id}/summary`);
+  await req(cashier.token, 'POST', `/cash-sessions/${csP.id}/close`, { declaredCash: sumP.expectedCash });
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

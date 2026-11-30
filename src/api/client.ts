@@ -235,6 +235,17 @@ export interface ApiClient {
   paySupplier(purchaseInvoiceId: string, input: { amount: number; method: import('@/types').SupplierPaymentMethod; paidAt?: string; notes?: string; sessionId?: string }): Promise<{ id: string; paidAmount: number; pending: number }>;
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }>;
 
+  // Promociones
+  /** Las vigentes hoy en el local (para la caja). */
+  getActivePromotions(branchId: string): Promise<import('@/types').ActivePromotion[]>;
+  /** Todas (ADMIN) o las de los locales del encargado. */
+  getPromotions(): Promise<import('@/types').Promotion[]>;
+  createPromotion(input: import('@/types').PromotionInput): Promise<{ id: string }>;
+  updatePromotion(id: string, input: import('@/types').PromotionInput): Promise<{ id: string }>;
+  setPromotionActive(id: string, isActive: boolean): Promise<{ id: string; isActive: boolean }>;
+  /** Solo si nunca se usó (si no, se pausa). */
+  deletePromotion(id: string): Promise<{ id: string }>;
+
   // Cotizaciones (cualquier usuario del local)
   getQuotes(filters: { branchId?: string; status?: import('@/types').QuoteListStatus; search?: string }): Promise<import('@/types').QuoteSummary[]>;
   getQuote(id: string): Promise<import('@/types').Quote>;

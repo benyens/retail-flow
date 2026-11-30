@@ -258,6 +258,12 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }> {
     return put(`/purchases/${encodeURIComponent(purchaseInvoiceId)}/due-date`, { dueDate });
   }
+  getActivePromotions(branchId: string): Promise<import('@/types').ActivePromotion[]> { return get(`/promotions/active${qs({ branchId })}`); }
+  getPromotions(): Promise<import('@/types').Promotion[]> { return get("/promotions"); }
+  createPromotion(input: import('@/types').PromotionInput): Promise<{ id: string }> { return post("/promotions", input); }
+  updatePromotion(id: string, input: import('@/types').PromotionInput): Promise<{ id: string }> { return put(`/promotions/${encodeURIComponent(id)}`, input); }
+  setPromotionActive(id: string, isActive: boolean): Promise<{ id: string; isActive: boolean }> { return post(`/promotions/${encodeURIComponent(id)}/active`, { isActive }); }
+  deletePromotion(id: string): Promise<{ id: string }> { return del(`/promotions/${encodeURIComponent(id)}`); }
   getQuotes(filters: { branchId?: string; status?: import('@/types').QuoteListStatus; search?: string }): Promise<import('@/types').QuoteSummary[]> {
     return get(`/quotes${qs({ branchId: filters.branchId, status: filters.status, search: filters.search || undefined })}`);
   }

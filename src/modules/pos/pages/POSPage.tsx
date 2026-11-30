@@ -33,6 +33,8 @@ import {
 import { formatCurrency, formatDateTime } from "@/utils/format";
 import CashCounter from "@/components/CashCounter";
 import { takePendingQuote } from "@/utils/quotes";
+import { cartPromotions, promotionsFor } from "@/utils/promotions";
+import type { ActivePromotion } from "@/types";
 import { type CountDraft, countTotal, draftToCount } from "@/utils/cash";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -140,7 +142,10 @@ export default function POSPage() {
   // Autorización de encargado para esta venta (cajero que supera su tope de descuento).
   const [approval, setApproval] = useState<DiscountApproval | null>(null);
   const [approvalRequest, setApprovalRequest] = useState<{ summary: string; excess: number; reason: string; apply?: () => void; thenPay?: boolean } | null>(null);
-  const cart = useMemo(() => applyDiscounts(baseCart, lineDiscounts, cartDiscount), [baseCart, lineDiscounts, cartDiscount]);
+  // Promociones vigentes del local: se aplican solas (mismo motor que el servidor).
+  const [promos, setPromos] = useState<ActivePromotion[]>([]);
+  const promoMap = useMemo(() => cartPromotions(baseCart.lines, promos), [baseCart.lines, promos]);
+  const cart = useMemo(() => applyDiscounts(baseCart, lineDiscounts, cartDiscount, promoMap), [baseCart, lineDiscounts, cartDiscount, promoMap]);
   // Cotización que se está vendiendo (al cobrar queda vendida).
   const [quoteRef, setQuoteRef] = useState<{ id: string; number: number } | null>(null);
   const clearCart = () => {
@@ -164,6 +169,7 @@ export default function POSPage() {
     baseCart,
     target.kind === "line" ? { ...lineDiscounts, [target.variantId]: rule } : lineDiscounts,
     target.kind === "cart" ? rule : cartDiscount,
+    promoMap,
   );
   /** Error si la regla deja al cajero sobre su tope sin una autorización que lo cubra. */
   const validateDiscount = (target: DiscountTarget, rule: DiscountRule) => {
@@ -207,7 +213,7 @@ export default function POSPage() {
   startPaymentRef.current = startPayment;
   const discountBase = !discountTarget ? 0
     : discountTarget.kind === "line" ? cart.lines.find((l) => l.variantId === discountTarget.variantId)?.gross ?? 0
-    : applyDiscounts(baseCart, lineDiscounts, null).total;
+    : applyDiscounts(baseCart, lineDiscounts, null, promoMap).total;
   const discountTitle = !discountTarget ? "" : discountTarget.kind === "cart" ? "Descuento al total" : (() => {
     const l = cart.lines.find((x) => x.variantId === discountTarget.variantId);
     return `Descuento a ${l?.variant.product?.name ?? l?.variant.name ?? "producto"}`;
@@ -286,7 +292,7 @@ export default function POSPage() {
 
     (async () => {
       try {
-        const [v, t, vp, st, cs, emps, lists] = await Promise.all([
+        const [v, t, vp, st, cs, emps, lists, pr] = await Promise.all([
           apiClient.getVariants(selectedCashRegister.branchId, { assortment: true }),
           apiClient.getWholesaleTiers(),
           apiClient.getVariantPrices(),
@@ -294,7 +300,10 @@ export default function POSPage() {
           apiClient.getCustomers(),
           apiClient.getEmployees(selectedCashRegister.branchId),
           apiClient.getPriceLists(),
+          // Sin promociones (o si fallan) la caja sigue vendiendo normal.
+          apiClient.getActivePromotions(selectedCashRegister.branchId).catch(() => [] as ActivePromotion[]),
         ]);
+        setPromos(pr);
 
         setTiers(t);
 
@@ -1149,6 +1158,11 @@ export default function POSPage() {
                         </div>
                       )}
 
+                      {promotionsFor(v, promos).slice(0, 1).map((pr) => (
+                        <div key={pr.id} className="mt-0.5 inline-block rounded bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold text-rose-800 dark:bg-rose-950 dark:text-rose-200" title={pr.name}>
+                          Promo: {pr.description}
+                        </div>
+                      ))}
                       <div className="text-[11px] text-muted-foreground">
                         IVA incl. · Stock sucursal:{" "}
                         <span
@@ -1434,9 +1448,14 @@ export default function POSPage() {
                             Desc.
                           </button>
                         </div>
-                        {l.discountAmount > 0 && (
+                        {l.promoDiscount > 0 && (
+                          <div className="text-xs text-success tabular-nums font-medium">
+                            Promo {l.promoName} −{formatCurrency(l.promoDiscount)}
+                          </div>
+                        )}
+                        {l.discountAmount - l.promoDiscount > 0 && (
                           <div className="text-xs text-success tabular-nums">
-                            Descuento −{formatCurrency(l.discountAmount)} ({Math.round((l.discountAmount / l.gross) * 1000) / 10}%)
+                            Descuento −{formatCurrency(l.discountAmount - l.promoDiscount)} ({Math.round(((l.discountAmount - l.promoDiscount) / l.gross) * 1000) / 10}%)
                           </div>
                         )}
                       </div>
@@ -1486,7 +1505,7 @@ export default function POSPage() {
           <div className="p-3 md:p-4 border-t space-y-1.5 md:space-y-2 tabular-nums">
             {cart.discountTotal > 0 && (
               <div className="flex justify-between text-sm text-success">
-                <span className="truncate">Descuentos{discountReason ? ` · ${discountReason}` : ""}{approval && discountCap != null && cashierExcess(cart, discountCap) > 0 ? ` · autorizó ${approval.approverName}` : ""}</span>
+                <span className="truncate">Descuentos{discountReason ? ` · ${discountReason}` : cart.lines.some((l) => l.promoDiscount > 0) ? " · Promociones" : ""}{approval && discountCap != null && cashierExcess(cart, discountCap) > 0 ? ` · autorizó ${approval.approverName}` : ""}</span>
                 <span>−{formatCurrency(cart.discountTotal)}</span>
               </div>
             )}

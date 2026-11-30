@@ -1419,6 +1419,12 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
   async getSupplierPayments(_id: string): Promise<import('@/types').SupplierPayment[]> { await delay(100); return []; }
   async paySupplier(_id: string, _input: { amount: number }): Promise<{ id: string; paidAmount: number; pending: number }> { throw new Error('No disponible en el modo de prueba'); }
   async setPurchaseDueDate(id: string, dueDate: string | null) { await delay(100); return { id, dueDate: dueDate ?? undefined }; }
+  async getActivePromotions(_branchId: string): Promise<import('@/types').ActivePromotion[]> { await delay(50); return []; }
+  async getPromotions(): Promise<import('@/types').Promotion[]> { await delay(50); return []; }
+  async createPromotion(_input: import('@/types').PromotionInput): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
+  async updatePromotion(_id: string, _input: import('@/types').PromotionInput): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
+  async setPromotionActive(_id: string, _isActive: boolean): Promise<{ id: string; isActive: boolean }> { throw new Error('No disponible en el modo de prueba'); }
+  async deletePromotion(_id: string): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
   async getQuotes(_filters: { branchId?: string; status?: import('@/types').QuoteListStatus; search?: string }): Promise<import('@/types').QuoteSummary[]> { await delay(100); return []; }
   async getQuote(_id: string): Promise<import('@/types').Quote> { throw new Error('No disponible en el modo de prueba'); }
   async createQuote(_input: import('@/types').QuoteInput): Promise<{ id: string; number: number; total: number }> { throw new Error('No disponible en el modo de prueba'); }

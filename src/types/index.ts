@@ -241,7 +241,7 @@ export interface Receipt {
   cashierName: string;
   customer: { name: string; rut: string } | null;
   document: SalesDocument;
-  lines: { name: string; sku: string; quantity: number; unitPrice: number; subtotal: number; priceSource: PriceSource; discountAmount?: number }[];
+  lines: { name: string; sku: string; quantity: number; unitPrice: number; subtotal: number; priceSource: PriceSource; discountAmount?: number; promotionName?: string }[];
   payments: Payment[];
   /** Total pagado en efectivo (para calcular vuelto si se ingresó más). */
   cashPaid: number;
@@ -831,6 +831,56 @@ export interface ReorderReport {
   coverDays: number;
   generatedAt: string;
   groups: ReorderGroup[];
+}
+
+// ============ Promociones ============
+
+export type PromotionType = 'BUY_X_PAY_Y' | 'X_FOR_PRICE' | 'PERCENT_OFF';
+
+/** Promoción vigente en un local, como la usa la caja (mismo formato que el motor compartido). */
+export interface ActivePromotion {
+  id: string;
+  name: string;
+  type: PromotionType;
+  buyQty?: number | null;
+  payQty?: number | null;
+  bundlePrice?: number | null;
+  percent?: number | null;
+  categoryId?: string | null;
+  variantIds: string[];
+  /** "Lleve 2, pague 1", "3 por $1.000"… */
+  description: string;
+}
+
+export interface Promotion extends ActivePromotion {
+  categoryName?: string;
+  /** AAAA-MM-DD, ambos incluidos. */
+  startsOn: string;
+  endsOn: string;
+  isActive: boolean;
+  status: 'ACTIVE' | 'SCHEDULED' | 'ENDED' | 'PAUSED';
+  /** Vacío = todos los locales. */
+  branchIds: string[];
+  branchNames: string[];
+  items: { variantId: string; name: string; sku: string }[];
+  /** Ventas emitidas con la promoción (sin notas de crédito). */
+  usage: { lines: number; units: number; discount: number };
+  createdAt: string;
+}
+
+export interface PromotionInput {
+  name: string;
+  type: PromotionType;
+  buyQty?: number;
+  payQty?: number;
+  bundlePrice?: number;
+  percent?: number;
+  categoryId?: string | null;
+  variantIds: string[];
+  branchIds: string[];
+  startsOn: string;
+  endsOn: string;
+  isActive: boolean;
 }
 
 // ============ Cotizaciones ============

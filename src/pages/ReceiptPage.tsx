@@ -110,7 +110,7 @@ export default function ReceiptPage() {
                 </p>
                 {!!l.discountAmount && (
                   <p className="flex justify-between gap-2 tabular-nums">
-                    <span>Descuento</span><span>−{formatCurrency(l.discountAmount)}</span>
+                    <span className="break-words min-w-0">{l.promotionName ? `Promo ${l.promotionName}` : "Descuento"}</span><span>−{formatCurrency(l.discountAmount)}</span>
                   </p>
                 )}
               </li>

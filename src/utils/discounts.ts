@@ -11,7 +11,9 @@ export function ruleAmount(rule: DiscountRule, base: number): number {
   return Math.min(Math.max(raw, 0), Math.max(base, 0));
 }
 
-export type PricedLine = CartLine & { gross: number; discountAmount: number };
+/** Descuento de promoción ya calculado para una línea (ver utils/promotions.ts). */
+export type LinePromo = { promotionId: string; name: string; discount: number };
+export type PricedLine = CartLine & { gross: number; discountAmount: number; promoDiscount: number; promoName?: string };
 export type PricedCart = Omit<Cart, 'lines'> & { lines: PricedLine[]; grossTotal: number; discountTotal: number };
 
 /**
@@ -21,12 +23,15 @@ export type PricedCart = Omit<Cart, 'lines'> & { lines: PricedLine[]; grossTotal
  *   una, en pesos enteros (resto mayor), para que devoluciones y ganancia por producto
  *   usen lo realmente cobrado. Igual que el servidor: subtotal = bruto − descuento.
  */
-export function applyDiscounts(cart: Cart, lineRules: Record<string, DiscountRule>, cartRule: DiscountRule | null): PricedCart {
+export function applyDiscounts(cart: Cart, lineRules: Record<string, DiscountRule>, cartRule: DiscountRule | null, promos?: Map<string, LinePromo>): PricedCart {
   const lines: PricedLine[] = cart.lines.map((l) => {
     const gross = Math.round(l.unitPrice * l.quantity);
+    // La promoción va primero; un descuento manual de la línea se aplica sobre lo que queda.
+    const promo = promos?.get(l.variantId);
+    const promoDiscount = Math.min(promo?.discount ?? 0, gross);
     const rule = lineRules[l.variantId];
-    const discountAmount = rule ? ruleAmount(rule, gross) : 0;
-    return { ...l, gross, discountAmount, subtotal: gross - discountAmount };
+    const discountAmount = promoDiscount + (rule ? ruleAmount(rule, gross - promoDiscount) : 0);
+    return { ...l, gross, discountAmount, promoDiscount, promoName: promoDiscount > 0 ? promo?.name : undefined, subtotal: gross - discountAmount };
   });
   if (cartRule) {
     const base = lines.reduce((s, l) => s + l.subtotal, 0);
@@ -57,7 +62,7 @@ export function applyDiscounts(cart: Cart, lineRules: Record<string, DiscountRul
  * por producto, con un peso de tolerancia por el redondeo del reparto). null si cumple.
  */
 export function exceedsCashierCap(cart: PricedCart, capPct: number): PricedLine | null {
-  return cart.lines.find((l) => l.discountAmount > 0 && l.discountAmount > Math.ceil((l.gross * capPct) / 100)) ?? null;
+  return cart.lines.find((l) => l.discountAmount - l.promoDiscount > 0 && l.discountAmount - l.promoDiscount > Math.ceil((l.gross * capPct) / 100)) ?? null;
 }
 
 /**
@@ -65,5 +70,5 @@ export function exceedsCashierCap(cart: PricedCart, capPct: number): PricedLine 
  * (mismo cálculo que `createSale`). 0 = no hace falta autorización.
  */
 export function cashierExcess(cart: PricedCart, capPct: number): number {
-  return cart.lines.reduce((sum, l) => sum + Math.max(0, l.discountAmount - Math.ceil((l.gross * capPct) / 100)), 0);
+  return cart.lines.reduce((sum, l) => sum + Math.max(0, l.discountAmount - l.promoDiscount - Math.ceil((l.gross * capPct) / 100)), 0);
 }
