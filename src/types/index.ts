@@ -771,3 +771,42 @@ export interface CatalogImportResult {
   rows: CatalogImportRowResult[];
 }
 
+// ============ Pedido sugerido ============
+
+export interface ReorderItem {
+  variantId: string;
+  name: string;
+  sku: string;
+  barcode?: string;
+  unit: string;
+  stock: number;
+  minQuantity: number | null;
+  /** Unidades que vienen en traslados en tránsito. */
+  incoming: number;
+  /** Vendidas en el período (menos devoluciones). */
+  soldUnits: number;
+  dailyRate: number;
+  /** Días que alcanza el stock al ritmo actual (null si no se vende). */
+  daysLeft: number | null;
+  suggested: number;
+  /** Costo neto de la última compra. */
+  unitCost: number | null;
+}
+
+export interface ReorderGroup {
+  supplierId: string | null;
+  supplierName: string;
+  supplierPhone?: string;
+  items: ReorderItem[];
+  /** Costo neto estimado de lo sugerido. */
+  estimatedCost: number;
+}
+
+export interface ReorderReport {
+  branchId: string;
+  days: number;
+  coverDays: number;
+  generatedAt: string;
+  groups: ReorderGroup[];
+}
+

@@ -99,7 +99,10 @@ export class HttpApiClient implements ApiClient {
   }
   getDashboard(branchId: string): Promise<import('@/types').Dashboard> { return get(`/reports/dashboard${qs({ branchId })}`); }
   getOverview(): Promise<import('@/types').Overview> { return get("/reports/overview"); }
-  getProfitReport(filters: { branchId?: string; from: string; to: string; groupBy: import('@/types').ProfitGroupBy }): Promise<import('@/types').ProfitReport> {
+getReorderSuggestions(branchId: string, days: number, coverDays: number): Promise<import('@/types').ReorderReport> {
+    return get(`/reports/reorder${qs({ branchId, days: String(days), coverDays: String(coverDays) })}`);
+  }
+    getProfitReport(filters: { branchId?: string; from: string; to: string; groupBy: import('@/types').ProfitGroupBy }): Promise<import('@/types').ProfitReport> {
     return get(`/reports/profit${qs(stringify(filters))}`);
   }
   getTransferDestinations(): Promise<{ id: string; name: string }[]> { return get("/stock-transfers/destinations"); }

@@ -170,7 +170,37 @@ try {
     await req(token, 'POST', `/cash-sessions/${id}/close`, { declaredCash: sum.expectedCash });
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación de catálogo, fecha de cambio de precios, fiado).`);
+  // ---------------- Pedido sugerido ----------------
+  // Producto X: en B con mínimo 10; se compra a un proveedor, se venden 15 y vienen 2 en traslado.
+  const X = sku(20);
+  await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: B.id, dryRun: false, rows: [{ row: 2, sku: X, name: `${run} Detergente`, price: 1000, stock: 20, minStock: 10, cost: 500 }] });
+  await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: A.id, dryRun: false, rows: [{ row: 2, sku: X, stock: 5 }] });
+  const vx = await app.prisma.variant.findUniqueOrThrow({ where: { sku: X } });
+  const supplier = await req(admin.token, 'POST', '/suppliers', { name: `${run} Distribuidora`, rut: `${Date.now() % 100000000}-1`, phone: '+56922222222' }, 201);
+  await req(admin.token, 'POST', '/purchases', { branchId: B.id, supplierId: supplier.id, invoiceNumber: `${run}-F1`, invoiceDate: new Date().toISOString(), lines: [{ variantId: vx.id, quantity: 1, unitCost: 450 }] }, 201);
+  const regB = await app.prisma.cashRegister.create({ data: { branchId: B.id, name: run, code: `${run}-B` } });
+  const sb = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 0 }, 201);
+  await req(mgrB.token, 'POST', '/sales', { branchId: B.id, sessionId: sb.id, customerId: null, docType: 'BOLETA',
+    lines: [{ variantId: vx.id, variantGroupId: vx.variantGroupId, quantity: 15, unitPrice: 1000, priceSource: 'NORMAL', discountAmount: 0, subtotal: 15000 }],
+    payments: [{ method: 'CASH', amount: 15000 }] }, 201);                                              // stock 21 → 6
+  await req(admin.token, 'POST', '/stock-transfers', { fromBranchId: A.id, toBranchId: B.id, lines: [{ variantId: vx.id, quantity: 2 }] }, 201);
+  await req(cashier.token, 'GET', `/reports/reorder?branchId=${B.id}`, undefined, 403);
+  await req(mgrB.token, 'GET', `/reports/reorder?branchId=${A.id}`, undefined, 403);
+  const findX = (r: { groups: { supplierName: string; items: { variantId: string }[] }[] }) => {
+    const g = r.groups.find(gr => gr.items.some(i => i.variantId === vx.id));
+    return { group: g, item: g?.items.find(i => i.variantId === vx.id) as Record<string, number> | undefined };
+  };
+  const r14 = findX(await req(mgrB.token, 'GET', `/reports/reorder?branchId=${B.id}&days=30&coverDays=14`));
+  assert.equal(r14.group?.supplierName, `${run} Distribuidora`); checks++;
+  // 15 vendidos en 30 días = 0,5/día; 14 días piden 7, pero el mínimo es 10 → 10 − 6 en stock − 2 en camino = 2.
+  assert.deepEqual([r14.item?.suggested, r14.item?.stock, r14.item?.incoming, r14.item?.soldUnits, r14.item?.daysLeft, r14.item?.unitCost], [2, 6, 2, 15, 12, 450]); checks++;
+  const r30 = findX(await req(mgrB.token, 'GET', `/reports/reorder?branchId=${B.id}&days=30&coverDays=30`));
+  assert.equal(r30.item?.suggested, 15 - 6 - 2); checks++;                                       // 30 días piden 15
+  await req(mgrB.token, 'GET', `/reports/reorder?branchId=${B.id}&days=3`, undefined, 422);
+  const closeB = await req(mgrB.token, 'GET', `/cash-sessions/${sb.id}/summary`);
+  await req(mgrB.token, 'POST', `/cash-sessions/${sb.id}/close`, { declaredCash: closeB.expectedCash });
+
+  console.log(`EXTRAS OK: ${checks} checks (importación de catálogo, fecha de cambio de precios, fiado, pedido sugerido).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

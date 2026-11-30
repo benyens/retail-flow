@@ -27,6 +27,7 @@ import {
   TrendingUp,
   Tag,
   HandCoins,
+  ClipboardList,
 } from 'lucide-react';
 import ChangePasswordDialog from './ChangePasswordDialog';
 import { Button } from '@/components/ui/button';
@@ -53,6 +54,7 @@ const adminLinks = [
   { to: '/admin/mayorista', icon: Tags, label: 'Mayorista' },
   { to: '/admin/facturas', icon: Receipt, label: 'Facturas' },
   { to: '/admin/stock', icon: Boxes, label: 'Stock' },
+  { to: '/admin/pedido', icon: ClipboardList, label: 'Pedido sugerido' },
   { to: '/admin/traslados', icon: Truck, label: 'Traslados' },
   { to: '/admin/inventario', icon: ClipboardCheck, label: 'Toma de inventario' },
   { to: '/admin/employees', icon: Users, label: 'Empleados' },

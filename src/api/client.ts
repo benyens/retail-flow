@@ -248,7 +248,9 @@ export interface ApiClient {
   /** Todas las sucursales a las que el usuario tiene acceso (ADMIN/MANAGER). */
   getOverview(): Promise<import('@/types').Overview>;
   /** Ganancia del período; sin branchId, todas las sucursales del usuario. */
-  getProfitReport(filters: { branchId?: string; from: string; to: string; groupBy: import('@/types').ProfitGroupBy }): Promise<import('@/types').ProfitReport>;
+/** Pedido sugerido del local: cubrir `coverDays` días al ritmo de los últimos `days`, mínimo incluido. */
+  getReorderSuggestions(branchId: string, days: number, coverDays: number): Promise<import('@/types').ReorderReport>;
+    getProfitReport(filters: { branchId?: string; from: string; to: string; groupBy: import('@/types').ProfitGroupBy }): Promise<import('@/types').ProfitReport>;
   getDailySalesReport(branchId: string, date: string): Promise<DailySalesReport>;
   
   // Audit

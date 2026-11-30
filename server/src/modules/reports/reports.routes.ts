@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ReportService } from "./report.service.js";
+import { ReorderService } from "./reorder.service.js";
 import { AuditService } from "./audit.service.js";
 
 const dailySalesQuerySchema = z.object({
@@ -33,6 +34,7 @@ const reportQuery = z.object({ branchId: z.string().min(1), from: day, to: day,
 
 export async function reportsRoutes(fastify: FastifyInstance) {
   const reportService = new ReportService(fastify.prisma);
+  const reorderService = new ReorderService(fastify.prisma);
   const auditService = new AuditService(fastify.prisma);
   fastify.get('/api/v1/reports/sales', { preHandler: [fastify.authenticate, fastify.authorize(['ADMIN', 'MANAGER'])] }, async (request, reply) => {
     const parsed = reportQuery.safeParse(request.query);
@@ -52,6 +54,17 @@ export async function reportsRoutes(fastify: FastifyInstance) {
     if (!parsed.success) return reply.status(422).send({ error: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
     const { branchId, from, to, groupBy } = parsed.data;
     return reportService.getProfitReport(branchId ? [branchId] : request.user.branchIds, from, to, groupBy);
+  });
+
+  // Pedido sugerido: qué comprar para cubrir `coverDays` días al ritmo de los últimos `days`.
+  fastify.get('/api/v1/reports/reorder', { preHandler: [fastify.authenticate, fastify.authorize(['ADMIN', 'MANAGER'])] }, async (request, reply) => {
+    const parsed = z.object({
+      branchId: z.string().min(1),
+      days: z.coerce.number().int().min(7).max(180).default(30),
+      coverDays: z.coerce.number().int().min(1).max(90).default(14),
+    }).safeParse(request.query);
+    if (!parsed.success) return reply.status(422).send({ error: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
+    return reorderService.suggest(parsed.data.branchId, parsed.data.days, parsed.data.coverDays);
   });
 
   // Todas las sucursales a las que el usuario tiene acceso (authenticate ya las filtró a activas).

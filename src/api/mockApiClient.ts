@@ -856,7 +856,11 @@ export class MockApiClient implements ApiClient {
     return this.getStockCount(id);
   }
 
-  async getPosSettings() { return { maxCashierDiscountPct: this.company.maxCashierDiscountPct ?? 5 }; }
+async getReorderSuggestions(branchId: string, days: number, coverDays: number): Promise<import('@/types').ReorderReport> {
+    await delay(150);
+    return { branchId, days, coverDays, generatedAt: new Date().toISOString(), groups: [] };
+  }
+    async getPosSettings() { return { maxCashierDiscountPct: this.company.maxCashierDiscountPct ?? 5 }; }
   async getDiscountApprovers(_branchId: string): Promise<import('@/types').DiscountApprover[]> {
     await delay(100);
     return mockState.users.filter(u => u.isActive && (u.role === 'ADMIN' || u.role === 'MANAGER'))
