@@ -4,7 +4,7 @@ import { computePromotions } from "../../shared/promotion-engine.js";
 import { loadActivePromotions } from "./promotion.service.js";
 import { AuditService } from "../reports/audit.service.js";
 import { chargeAccount, creditAccount } from "./customer-account.service.js";
-import { normalizeSerial, warrantyUntilFor } from "../warranty/serials.js";
+import { warrantyUntilFor } from "../warranty/warranty-dates.js";
 
 export class SaleConflictError extends Error {
   readonly statusCode = 409;
@@ -23,8 +23,6 @@ interface SaleLineInput {
   wholesaleUnitPriceApplied?: number;
   /** Descuento de la línea en pesos (IVA incluido); subtotal = round(unitPrice × quantity) − discountAmount. */
   discountAmount?: number;
-  /** Números de serie vendidos; obligatorios (uno por unidad) si el producto los pide. */
-  serialNumbers?: string[];
   subtotal: number;
 }
 
@@ -54,10 +52,10 @@ function toSalesDocumentDTO(doc: {
 function toSalesLineDTO(line: {
   id: string; salesDocumentId: string; variantId: string; variantGroupId: string; quantity: unknown;
   unitPrice: unknown; priceSource: string; wholesaleMinQtyApplied: number | null; wholesaleUnitPriceApplied: unknown; subtotal: unknown;
-  discountAmount?: unknown; serialNumbers?: string[]; warrantyMonths?: number | null;
+  discountAmount?: unknown; warrantyMonths?: number | null;
 }) {
   return {
-    serialNumbers: line.serialNumbers ?? [], warrantyMonths: line.warrantyMonths ?? undefined,
+    warrantyMonths: line.warrantyMonths ?? undefined,
     id: line.id, salesDocumentId: line.salesDocumentId, variantId: line.variantId, variantGroupId: line.variantGroupId,
     quantity: Number(line.quantity), unitPrice: Number(line.unitPrice), priceSource: line.priceSource,
     wholesaleMinQtyApplied: line.wholesaleMinQtyApplied ?? undefined,
@@ -126,26 +124,12 @@ export class SaleService {
         : new Map<string, { promotionId: string; name: string; discount: number }>();
       const promoPart = (variantId: string, discount: number) => Math.min(discount, promoMap.get(variantId)?.discount ?? 0);
       let promoCovered = 0;
-      // Números de serie: uno por unidad si el producto los pide, sin repetirse en la venta.
-      const serialsBy = new Map<string, string[]>();
-      const seenSerials = new Set<string>();
       for (const line of lines) {
         const variant = variants.find(v => v.id === line.variantId);
         if (!variant?.isActive || !variant.product.isActive || variant.variantGroupId !== line.variantGroupId ||
           (variant.product.allowedBranches.length && !variant.product.allowedBranches.some(b => b.branchId === branchId))) {
           throw new SaleConflictError('Producto no disponible en esta sucursal o grupo inválido');
         }
-        const serials = (line.serialNumbers ?? []).map(normalizeSerial).filter(Boolean);
-        const label = variant.name && variant.name !== 'Única' ? `${variant.product.name} · ${variant.name}` : variant.product.name;
-        if (variant.product.requiresSerial && (!Number.isInteger(line.quantity) || serials.length !== line.quantity)) {
-          throw new SaleConflictError(`Falta el número de serie de ${label}: van ${serials.length} de ${line.quantity}`);
-        }
-        if (serials.length > Math.ceil(line.quantity)) throw new SaleConflictError(`${label} tiene más números de serie que unidades`);
-        for (const serial of serials) {
-          if (seenSerials.has(serial)) throw new SaleConflictError(`El número de serie ${serial} está repetido en la venta`);
-          seenSerials.add(serial);
-        }
-        serialsBy.set(line.variantId, serials);
         const gross = Math.round(line.unitPrice * line.quantity);
         const discount = line.discountAmount ?? 0;
         if (!Number.isInteger(discount) || discount < 0 || discount > gross) throw new SaleConflictError('Descuento de línea inválido');
@@ -221,7 +205,6 @@ export class SaleService {
               ...(promoPart(l.variantId, l.discountAmount ?? 0) > 0
                 ? { promotionId: promoMap.get(l.variantId)!.promotionId, promoDiscount: promoPart(l.variantId, l.discountAmount ?? 0) }
                 : {}),
-              serialNumbers: serialsBy.get(l.variantId) ?? [],
               warrantyMonths: variants.find(v => v.id === l.variantId)?.product.warrantyMonths ?? null,
             })),
           },
@@ -337,7 +320,6 @@ export class SaleService {
         sku: v?.sku ?? '', quantity: Number(l.quantity), unitPrice: Number(l.unitPrice), subtotal: Number(l.subtotal), priceSource: l.priceSource,
         discountAmount: Number(l.discountAmount),
         promotionName: l.promotionId ? promoName.get(l.promotionId) : undefined,
-        serialNumbers: l.serialNumbers.length ? l.serialNumbers : undefined,
         warrantyMonths: l.warrantyMonths ?? undefined,
         warrantyUntil: warrantyUntilFor(doc.createdAt, l.warrantyMonths) ?? undefined,
       }; }),

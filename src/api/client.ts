@@ -238,7 +238,7 @@ export interface ApiClient {
 
   /** Ventas por hora y día de la semana, y desempeño por cajero/a (ADMIN/MANAGER). */
   getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns>;
-  /** Lo vendido por N° de serie, folio o RUT del cliente, con su garantía (locales del usuario). */
+  /** Lo vendido por folio, RUT o nombre del cliente, con su garantía (locales del usuario). */
   searchWarranties(q: string): Promise<import('@/types').WarrantySaleLine[]>;
   getWarrantyClaims(filters: { branchId?: string; status?: 'open' | 'closed' | 'all'; search?: string }): Promise<import('@/types').WarrantyClaim[]>;
   getWarrantyClaim(id: string): Promise<import('@/types').WarrantyClaim>;

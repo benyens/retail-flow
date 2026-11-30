@@ -27,7 +27,6 @@ function receiptText(r: Receipt): string {
     `${DOC_LABEL[d.docType]} ${d.folio ? `N° ${d.folio}` : ""}`.trim(), formatDateTime(d.createdAt), "",
     ...r.lines.flatMap((l) => [
       `${qty.format(l.quantity)} x ${l.name}  ${formatCurrency(l.subtotal)}${l.discountAmount ? ` (desc. −${formatCurrency(l.discountAmount)})` : ""}`,
-      ...(l.serialNumbers?.length ? [`   N° serie: ${l.serialNumbers.join(", ")}`] : []),
       ...(warrantyLine(l) ? [`   ${warrantyLine(l)}`] : []),
     ]), "",
     ...(d.discountTotal ? [`Descuentos −${formatCurrency(d.discountTotal)}`] : []),
@@ -122,7 +121,6 @@ export default function ReceiptPage() {
                     <span className="break-words min-w-0">{l.promotionName ? `Promo ${l.promotionName}` : "Descuento"}</span><span>−{formatCurrency(l.discountAmount)}</span>
                   </p>
                 )}
-                {!!l.serialNumbers?.length && <p className="break-all">N° serie: {l.serialNumbers.join(", ")}</p>}
                 {warrantyLine(l) && <p>{warrantyLine(l)}</p>}
               </li>
             ))}

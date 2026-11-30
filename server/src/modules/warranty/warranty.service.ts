@@ -1,7 +1,7 @@
 import type { Prisma, PrismaClient, WarrantyClaimStatus, WarrantyResolution } from "@prisma/client";
 import { AuditService } from "../reports/audit.service.js";
 import { chileDay } from "../reports/report.service.js";
-import { addMonthsToDay, normalizeSerial, warrantyUntilFor } from "./serials.js";
+import { addMonthsToDay, normalizeSerial, warrantyUntilFor } from "./warranty-dates.js";
 
 export class WarrantyNotFoundError extends Error {
   readonly statusCode = 404;
@@ -57,8 +57,8 @@ export class WarrantyService {
   constructor(private readonly prisma: PrismaClient) {}
 
   /**
-   * Busca lo vendido por número de serie, folio de la boleta/factura o RUT del cliente, en los
-   * locales del usuario. Por RUT solo trae productos con garantía o serie; por serie y folio, todo.
+   * Busca lo vendido por folio de la boleta/factura, RUT o nombre del cliente, en los locales del
+   * usuario. Por folio trae todo el documento; por cliente, solo lo que tiene garantía.
    */
   async search(q: string, branchIds: string[]) {
     const text = q.trim();
@@ -70,19 +70,16 @@ export class WarrantyService {
     const found = new Map<string, Prisma.SalesLineGetPayload<{ include: typeof include }>>();
     const add = (rows: Prisma.SalesLineGetPayload<{ include: typeof include }>[]) => rows.forEach((r) => found.set(r.id, r));
 
-    const serial = normalizeSerial(text);
-    add(await this.prisma.salesLine.findMany({ where: { serialNumbers: { has: serial }, salesDocument: inBranches }, include, take: 50 }));
     const folio = text.replace(/^(n[°º.]?\s*|#)/i, "");
     if (/^\d{1,12}$/.test(folio)) {
       add(await this.prisma.salesLine.findMany({ where: { salesDocument: { ...inBranches, folio } }, include, take: 50 }));
     }
     const rut = normalizeRut(text);
-    if (rut) {
+    // Cliente por RUT o, si no es un RUT ni un folio (solo números), por nombre.
+    const customer = rut ? { rut } : /^\d+$/.test(folio) ? null : { name: { contains: text, mode: "insensitive" as const } };
+    if (customer) {
       add(await this.prisma.salesLine.findMany({
-        where: {
-          salesDocument: { ...inBranches, customer: { rut } },
-          OR: [{ warrantyMonths: { not: null } }, { serialNumbers: { isEmpty: false } }],
-        },
+        where: { salesDocument: { ...inBranches, customer }, warrantyMonths: { not: null } },
         include, take: 50, orderBy: { salesDocument: { createdAt: "desc" } },
       }));
     }
@@ -112,7 +109,7 @@ export class WarrantyService {
         branchId: d.branchId, branchName: d.branch.name, soldAt: d.createdAt.toISOString(),
         customerName: d.customer?.name, customerRut: d.customer?.rut, customerPhone: d.customer?.phone ?? undefined,
         variantId: l.variantId, productName: v ? label(v.product.name, v.name) : l.variantId, sku: v?.sku ?? "",
-        quantity: Number(l.quantity), serialNumbers: l.serialNumbers,
+        quantity: Number(l.quantity),
         warrantyMonths: l.warrantyMonths ?? undefined, warrantyUntil: until ?? undefined,
         inWarranty: until != null && today <= until,
         daysLeft: until != null ? Math.round((Date.parse(`${until}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / DAY) : undefined,
@@ -155,7 +152,7 @@ export class WarrantyService {
   async create(input: ClaimInput, actorId: string) {
     let productName = input.productName?.trim() ?? "";
     let variantId = input.variantId ?? null;
-    let serial = input.serialNumber ? normalizeSerial(input.serialNumber) : "";
+    const serial = input.serialNumber ? normalizeSerial(input.serialNumber) : "";
     let customerName = input.customerName?.trim() ?? "";
     let customerPhone = input.customerPhone?.trim() ?? "";
     let customerRut = input.customerRut ? normalizeRut(input.customerRut) ?? input.customerRut.trim() : "";
@@ -171,10 +168,6 @@ export class WarrantyService {
       const v = await this.prisma.variant.findUnique({ where: { id: line.variantId }, select: { name: true, product: { select: { name: true } } } });
       productName = v ? label(v.product.name, v.name) : productName;
       variantId = line.variantId;
-      if (serial && line.serialNumbers.length && !line.serialNumbers.includes(serial)) {
-        throw new WarrantyConflictError(`El número de serie ${serial} no es de esa venta (tiene ${line.serialNumbers.join(", ")})`);
-      }
-      if (!serial && line.serialNumbers.length === 1) serial = line.serialNumbers[0]!;
       const c = line.salesDocument.customer;
       customerName ||= c?.name ?? "";
       customerPhone ||= c?.phone ?? "";

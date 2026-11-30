@@ -69,7 +69,6 @@ type ProductFormState = {
   hasVariants: boolean;
   /** Meses de garantía ("" = sin garantía). */
   warrantyMonths: string;
-  requiresSerial: boolean;
   // Campos para variante automática cuando NO tiene variantes
   autoSku: string;
   autoBarcode: string;
@@ -133,7 +132,6 @@ export default function ProductCatalogPage() {
       isActive: true,
       hasVariants: true,
       warrantyMonths: "",
-      requiresSerial: false,
       autoSku: "",
       autoBarcode: "",
       autoUnit: "UN",
@@ -261,7 +259,6 @@ export default function ProductCatalogPage() {
       isActive: true,
       hasVariants: true,
       warrantyMonths: "",
-      requiresSerial: false,
       autoSku: "",
       autoBarcode: "",
       autoUnit: "UN",
@@ -280,7 +277,6 @@ export default function ProductCatalogPage() {
       isActive: p.isActive,
       hasVariants: true, // por defecto asumimos que sí tiene variantes
       warrantyMonths: p.warrantyMonths ? String(p.warrantyMonths) : "",
-      requiresSerial: !!p.requiresSerial,
       autoSku: "",
       autoBarcode: "",
       autoUnit: "UN",
@@ -311,7 +307,6 @@ export default function ProductCatalogPage() {
         category: productForm.category.trim() || "",
         isActive: productForm.isActive,
         warrantyMonths,
-        requiresSerial: productForm.requiresSerial,
       };
 
       let saved: Product;
@@ -906,18 +901,8 @@ export default function ProductCatalogPage() {
                     placeholder="Sin garantía"
                   />
                 </div>
-                <label className="flex items-center gap-2 text-xs font-medium pb-2">
-                  <Switch
-                    checked={productForm.requiresSerial}
-                    onCheckedChange={(checked) =>
-                      setProductForm((prev) => ({ ...prev, requiresSerial: checked }))
-                    }
-                    aria-describedby="product-serial-help"
-                  />
-                  Pedir N° de serie al vender
-                </label>
-                <p id="product-serial-help" className="sm:col-span-2 -mt-1 text-[11px] text-muted-foreground">
-                  Para celulares, notebooks y similares: la caja pide la serie o IMEI de cada unidad y queda en el comprobante con la garantía.
+                <p className="text-[11px] text-muted-foreground pb-2">
+                  Sale en el comprobante (hasta qué fecha cubre) y en Garantías. Vacío = sin garantía.
                 </p>
               </div>
 

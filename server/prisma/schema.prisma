@@ -106,8 +106,6 @@ model Product {
   createdAt   DateTime @default(now())
   /// Meses de garantía que se informan al vender (null = sin garantía informada).
   warrantyMonths Int?
-  /// Pide un número de serie por unidad al vender (celulares, notebooks…).
-  requiresSerial Boolean @default(false)
 
   category        ProductCategory?       @relation(fields: [categoryId], references: [id])
   variants        Variant[]
@@ -510,15 +508,12 @@ model SalesLine {
   /// Promoción que aplicó el servidor y cuánto del descuento le corresponde (no cuenta para el tope del cajero).
   promotionId               String?
   promoDiscount             Decimal?    @db.Decimal(12, 2)
-  /// Números de serie vendidos (en mayúsculas; uno por unidad si el producto los pide).
-  serialNumbers             String[]    @default([])
   /// Meses de garantía del producto al momento de vender.
   warrantyMonths            Int?
 
   salesDocument  SalesDocument   @relation(fields: [salesDocumentId], references: [id], onDelete: Cascade)
   warrantyClaims WarrantyClaim[]
 
-  @@index([serialNumbers], type: Gin)
   @@map("sales_lines")
 }
 

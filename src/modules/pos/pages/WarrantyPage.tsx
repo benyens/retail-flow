@@ -33,7 +33,7 @@ function WarrantyBadge({ line }: { line: { inWarranty: boolean; warrantyUntil?: 
   return <span className={cn("inline-block rounded-md px-2 py-1 text-xs font-medium", tone)}>{warrantyText(line)}</span>;
 }
 
-/** Garantías: buscar lo vendido (serie, folio o RUT), recibir reclamos y seguirlos hasta entregarlos. */
+/** Garantías: buscar lo vendido (folio, RUT o nombre del cliente), recibir reclamos y seguirlos hasta entregarlos. */
 export default function WarrantyPage() {
   const { selectedBranch } = useApp();
   const qc = useQueryClient();
@@ -78,8 +78,8 @@ export default function WarrantyPage() {
       <section aria-labelledby="w-search" className="space-y-3">
         <h2 id="w-search" className="sr-only">Buscar una venta</h2>
         <form className="flex flex-col gap-2 sm:flex-row" onSubmit={(e) => { e.preventDefault(); search(); }}>
-          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="N° de serie o IMEI, folio de la boleta o RUT del cliente"
-            aria-label="Buscar venta por número de serie, folio o RUT" className="sm:max-w-md" autoComplete="off" />
+          <Input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Folio de la boleta, RUT o nombre del cliente"
+            aria-label="Buscar venta por folio, RUT o nombre del cliente" className="sm:max-w-md" autoComplete="off" />
           <div className="flex gap-2">
             <Button type="submit"><Search className="h-4 w-4" aria-hidden="true" />Buscar</Button>
             <Button type="button" variant="outline" onClick={() => setNewClaim({})}><Plus className="h-4 w-4" aria-hidden="true" />Reclamo sin venta</Button>
@@ -108,7 +108,6 @@ export default function WarrantyPage() {
                       </div>
                       <WarrantyBadge line={l} />
                     </div>
-                    {l.serialNumbers.length > 0 && <p className="text-sm font-mono break-all">N° serie: {l.serialNumbers.join(", ")}</p>}
                     <p className="text-xs text-muted-foreground">
                       {l.quantity} {l.quantity === 1 ? "unidad" : "unidades"}{l.returnedQuantity ? ` · ${l.returnedQuantity} devuelta${l.returnedQuantity === 1 ? "" : "s"}` : ""}
                       {l.warrantyMonths ? ` · garantía de ${l.warrantyMonths} ${l.warrantyMonths === 1 ? "mes" : "meses"}` : ""}
@@ -204,8 +203,7 @@ export default function WarrantyPage() {
 function NewClaimDialog({ line, branchId, onClose, onCreated }: {
   line?: WarrantySaleLine; branchId: string; onClose: () => void; onCreated: (claim: WarrantyClaim) => void;
 }) {
-  const freeSerials = line ? line.serialNumbers : [];
-  const [serial, setSerial] = useState(freeSerials[0] ?? "");
+  const [serial, setSerial] = useState("");
   const [variant, setVariant] = useState<VariantWithProduct | null>(null);
   const [productName, setProductName] = useState("");
   const [purchaseDate, setPurchaseDate] = useState("");
@@ -266,16 +264,8 @@ function NewClaimDialog({ line, branchId, onClose, onCreated }: {
             </div>
           )}
           <div className="space-y-1">
-            <label htmlFor="claim-serial" className="text-sm font-medium">N° de serie o IMEI</label>
-            {freeSerials.length > 1 ? (
-              <select id="claim-serial" className={cn(selectClass, "w-full font-mono")} value={serial} onChange={(e) => setSerial(e.target.value)}>
-                {freeSerials.map((s) => <option key={s} value={s}>{s}</option>)}
-              </select>
-            ) : freeSerials.length === 1 ? (
-              <p id="claim-serial" className="font-mono text-sm">{freeSerials[0]}</p>
-            ) : (
-              <Input id="claim-serial" value={serial} onChange={(e) => setSerial(e.target.value)} className="font-mono uppercase" placeholder="Opcional" maxLength={64} autoComplete="off" />
-            )}
+            <label htmlFor="claim-serial" className="text-sm font-medium">N° de serie o IMEI del equipo que deja</label>
+            <Input id="claim-serial" value={serial} onChange={(e) => setSerial(e.target.value)} className="font-mono uppercase" placeholder="Opcional" maxLength={64} autoComplete="off" />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1 sm:col-span-2">

@@ -1,25 +1,7 @@
 import type { WarrantyClaimStatus, WarrantyResolution } from "@/types";
 
-/** Igual que el servidor: sin espacios de más y en mayúsculas. */
+/** N° de serie anotado en un reclamo, igual que el servidor: sin espacios de más y en mayúsculas. */
 export const normalizeSerial = (s: string) => s.trim().replace(/\s+/g, " ").toUpperCase();
-
-/** Series que faltan para una línea que las pide (una por unidad entera). */
-export function missingSerials(quantity: number, serials: string[] | undefined): number {
-  const filled = (serials ?? []).slice(0, Math.max(0, Math.floor(quantity))).filter((s) => s.trim()).length;
-  return Math.max(0, Math.floor(quantity) - filled);
-}
-
-/** Primera serie repetida (normalizada) entre todas, o null. */
-export function repeatedSerial(all: string[]): string | null {
-  const seen = new Set<string>();
-  for (const raw of all) {
-    const s = normalizeSerial(raw);
-    if (!s) continue;
-    if (seen.has(s)) return s;
-    seen.add(s);
-  }
-  return null;
-}
 
 export const CLAIM_STATUS: Record<WarrantyClaimStatus, { label: string; tone: string }> = {
   RECEIVED: { label: "Recibido", tone: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200" },

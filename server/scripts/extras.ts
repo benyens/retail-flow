@@ -686,50 +686,44 @@ try {
     assert.deepEqual([closedV.cardExpected, closedV.cardCount, closedV.cardDifference], [0, 0, 0]); checks++;
   }
 
-  // ---------------- Garantías y números de serie ----------------
+  // ---------------- Garantías ----------------
   {
     await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: A.id, dryRun: false, rows: [{ row: 2, sku: `${run}-W1`, name: `${run} Celular`, price: 199990, cost: 120000, stock: 6 }] });
     const vw = await app.prisma.variant.findUniqueOrThrow({ where: { sku: `${run}-W1` } });
     await req(admin.token, 'PATCH', `/products/${vw.productId}`, { warrantyMonths: 0 }, 422);
     await req(admin.token, 'PATCH', `/products/${vw.productId}`, { warrantyMonths: 121 }, 422);
-    const prod = await req(admin.token, 'PATCH', `/products/${vw.productId}`, { warrantyMonths: 12, requiresSerial: true });
-    assert.deepEqual([prod.warrantyMonths, prod.requiresSerial], [12, true]); checks++;
+    const prod = await req(admin.token, 'PATCH', `/products/${vw.productId}`, { warrantyMonths: 12 });
+    assert.deepEqual([prod.warrantyMonths, 'requiresSerial' in prod], [12, false]); checks++;
     const csW = await req(cashier.token, 'POST', '/cash-sessions', { cashRegisterId: register.id, initialFund: 0 }, 201);
-    const sellW = (quantity: number, serialNumbers?: string[], expected = 201) => req(cashier.token, 'POST', '/sales', {
-      branchId: A.id, sessionId: csW.id, customerId: customer.id, docType: 'BOLETA', payments: [{ method: 'CASH', amount: Math.round(quantity * 199990) }],
-      lines: [{ variantId: vw.id, variantGroupId: vw.variantGroupId, quantity, unitPrice: 199990, priceSource: 'NORMAL', discountAmount: 0, subtotal: Math.round(quantity * 199990), ...(serialNumbers ? { serialNumbers } : {}) }],
-    }, expected);
-    await sellW(1, undefined, 409);                                           // sin serie
-    await sellW(2, ['IMEI-1'], 409);                                          // falta una
-    await sellW(2, ['imei-9', ' IMEI-9 '], 409);                              // repetida (se normaliza)
-    await sellW(1.5, ['A', 'B'], 409);                                        // unidades no enteras
-    await sellW(1, [''], 422);
-    const sold = await sellW(2, ['imei-001', ' imei  002 ']);
+    // La caja ya no pide series: se vende normal (si un cliente viejo manda series, se ignoran).
+    const sold = await req(cashier.token, 'POST', '/sales', {
+      branchId: A.id, sessionId: csW.id, customerId: customer.id, docType: 'BOLETA', payments: [{ method: 'CASH', amount: 2 * 199990 }],
+      lines: [{ variantId: vw.id, variantGroupId: vw.variantGroupId, quantity: 2, unitPrice: 199990, priceSource: 'NORMAL', discountAmount: 0, subtotal: 2 * 199990, serialNumbers: ['X1'] }],
+    }, 201);
     const soldLine = await app.prisma.salesLine.findFirstOrThrow({ where: { salesDocumentId: sold.document.id } });
-    assert.deepEqual([soldLine.serialNumbers, soldLine.warrantyMonths], [['IMEI-001', 'IMEI 002'], 12]); checks++;
+    assert.equal(soldLine.warrantyMonths, 12); checks++;
     const until = `${Number(chileToday.slice(0, 4)) + 1}${chileToday.slice(4)}`;
     const receipt = await req(cashier.token, 'GET', `/sales/${sold.document.id}/receipt`);
-    assert.deepEqual([receipt.lines[0].serialNumbers, receipt.lines[0].warrantyMonths, receipt.lines[0].warrantyUntil], [['IMEI-001', 'IMEI 002'], 12, until]); checks++;
+    assert.deepEqual([receipt.lines[0].warrantyMonths, receipt.lines[0].warrantyUntil, 'serialNumbers' in receipt.lines[0]], [12, until, false]); checks++;
 
-    type Found = { salesLineId: string; folio?: string; serialNumbers: string[]; inWarranty: boolean; warrantyUntil?: string; daysLeft?: number; customerName?: string; claims: { number: number; status: string }[]; returnedQuantity: number };
-    const bySerial = await req(cashier.token, 'GET', `/warranties/search?q=${encodeURIComponent(' imei-001')}`) as Found[];
-    assert.equal(bySerial.length, 1); checks++;
-    assert.deepEqual([bySerial[0]!.inWarranty, bySerial[0]!.warrantyUntil, bySerial[0]!.customerName, bySerial[0]!.returnedQuantity], [true, until, customer.name, 0]); checks++;
-    assert.equal(bySerial[0]!.daysLeft! >= 364 && bySerial[0]!.daysLeft! <= 366, true); checks++;
+    type Found = { salesLineId: string; folio?: string; inWarranty: boolean; warrantyUntil?: string; daysLeft?: number; customerName?: string; claims: { number: number; status: string }[]; returnedQuantity: number };
     const byFolio = await req(cashier.token, 'GET', `/warranties/search?q=${encodeURIComponent(`N° ${sold.document.folio}`)}`) as Found[];
-    assert.equal(byFolio.some((f) => f.salesLineId === bySerial[0]!.salesLineId), true); checks++;
+    const found = byFolio.find((f) => f.salesLineId === soldLine.id)!;
+    assert.deepEqual([found.inWarranty, found.warrantyUntil, found.customerName, found.returnedQuantity], [true, until, customer.name, 0]); checks++;
+    assert.equal(found.daysLeft! >= 364 && found.daysLeft! <= 366, true); checks++;
     const dotted = customer.rut.replace(/^(\d{1,2})(\d{3})(\d{3})-/, '$1.$2.$3-').toLowerCase();
     const byRut = await req(cashier.token, 'GET', `/warranties/search?q=${encodeURIComponent(dotted)}`) as Found[];
-    assert.deepEqual(byRut.map((f) => f.salesLineId), [bySerial[0]!.salesLineId]); checks++;   // solo lo que tiene garantía
-    assert.equal((await req(mgrB.token, 'GET', '/warranties/search?q=IMEI-001') as Found[]).length, 0); checks++;  // otro local
+    assert.deepEqual(byRut.map((f) => f.salesLineId), [soldLine.id]); checks++;                    // solo lo que tiene garantía
+    const byName = await req(cashier.token, 'GET', `/warranties/search?q=${encodeURIComponent(`${run} vecina`)}`) as Found[];
+    assert.deepEqual(byName.map((f) => f.salesLineId), [soldLine.id]); checks++;
+    assert.equal((await req(mgrB.token, 'GET', `/warranties/search?q=${encodeURIComponent(dotted)}`) as Found[]).length, 0); checks++;  // otro local
     await req(cashier.token, 'GET', '/warranties/search?q=a', undefined, 422);
 
-    // Reclamo desde la venta: producto, cliente y fechas salen de ahí.
-    const claim = await req(cashier.token, 'POST', '/warranty-claims', { branchId: A.id, salesLineId: bySerial[0]!.salesLineId, serialNumber: 'imei 002', problem: 'No carga', accessories: 'Cargador y caja' }, 201);
+    // Reclamo desde la venta: producto, cliente y fechas salen de ahí; la serie es opcional y libre.
+    const claim = await req(cashier.token, 'POST', '/warranty-claims', { branchId: A.id, salesLineId: soldLine.id, serialNumber: ' imei 002 ', problem: 'No carga', accessories: 'Cargador y caja' }, 201);
     assert.deepEqual([claim.productName, claim.serialNumber, claim.customerName, claim.purchaseDate, claim.warrantyUntil, claim.inWarranty, claim.status, claim.events.length],
       [`${run} Celular`, 'IMEI 002', customer.name, chileToday, until, true, 'RECEIVED', 1]); checks++;
-    await req(cashier.token, 'POST', '/warranty-claims', { branchId: A.id, salesLineId: bySerial[0]!.salesLineId, serialNumber: 'OTRO-1', problem: 'No carga' }, 409);
-    await req(mgrB.token, 'POST', '/warranty-claims', { branchId: B.id, salesLineId: bySerial[0]!.salesLineId, problem: 'No carga' }, 403);
+    await req(mgrB.token, 'POST', '/warranty-claims', { branchId: B.id, salesLineId: soldLine.id, problem: 'No carga' }, 403);
     await req(mgrB.token, 'GET', `/warranty-claims/${claim.id}`, undefined, 403);
     await req(mgrB.token, 'POST', `/warranty-claims/${claim.id}/status`, { status: 'IN_REPAIR' }, 403);
     // Sin venta: con la fecha que dice el cliente y la garantía del producto.
@@ -757,7 +751,9 @@ try {
     assert.equal(open.some((c) => c.id === claim.id) || !closed.some((c) => c.id === claim.id), false); checks++;
     const byNumber = await req(cashier.token, 'GET', `/warranty-claims?branchId=${A.id}&status=all&search=${encodeURIComponent(`N° ${claim.number}`)}`) as { id: string }[];
     assert.deepEqual(byNumber.map((c) => c.id), [claim.id]); checks++;
-    assert.deepEqual((await req(cashier.token, 'GET', '/warranties/search?q=IMEI-001') as Found[])[0]!.claims.map((c) => c.status), ['DELIVERED']); checks++;
+    const bySerial = await req(cashier.token, 'GET', `/warranty-claims?branchId=${A.id}&status=all&search=imei%20002`) as { id: string }[];
+    assert.deepEqual(bySerial.map((c) => c.id), [claim.id]); checks++;
+    assert.deepEqual((await req(cashier.token, 'GET', `/warranties/search?q=${encodeURIComponent(dotted)}`) as Found[])[0]!.claims.map((c) => c.status), ['DELIVERED']); checks++;
     assert.equal(await app.prisma.auditLog.count({ where: { entityType: 'WarrantyClaim', entityId: claim.id } }), 4); checks++;
     await req(cashier.token, 'POST', `/cash-sessions/${csW.id}/close`, { declaredCash: 2 * 199990 });
   }

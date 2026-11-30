@@ -1,6 +1,6 @@
 import { chileDay } from "../reports/report.service.js";
 
-/** Serie normalizada (sin espacios de más y en mayúsculas): así se encuentra igual como se escriba. */
+/** N° de serie anotado en un reclamo, normalizado (sin espacios de más y en mayúsculas) para buscarlo igual como se escriba. */
 export const normalizeSerial = (s: string) => s.trim().replace(/\s+/g, " ").toUpperCase();
 
 const pad = (n: number) => String(n).padStart(2, "0");

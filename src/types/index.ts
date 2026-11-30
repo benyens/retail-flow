@@ -181,8 +181,6 @@ export interface Product {
   allowedBranchIds?: string[] | null;
   /** Meses de garantía que se informan al vender (null = sin garantía). */
   warrantyMonths?: number | null;
-  /** La caja pide un número de serie por unidad. */
-  requiresSerial?: boolean;
 } 
 
 export interface ProductCategory {
@@ -255,7 +253,6 @@ export interface Receipt {
   document: SalesDocument;
   lines: {
     name: string; sku: string; quantity: number; unitPrice: number; subtotal: number; priceSource: PriceSource; discountAmount?: number; promotionName?: string;
-    serialNumbers?: string[];
     warrantyMonths?: number;
     /** Último día cubierto por la garantía (AAAA-MM-DD, horario de Chile). */
     warrantyUntil?: string;
@@ -469,8 +466,6 @@ export interface SalesLine {
   /** Descuento de la línea en pesos: subtotal = round(unitPrice × quantity) − discountAmount. */
   discountAmount?: number;
   subtotal: number;
-  /** Números de serie vendidos (obligatorios, uno por unidad, si el producto los pide). */
-  serialNumbers?: string[];
   /** Meses de garantía del producto al vender. */
   warrantyMonths?: number;
 }
@@ -859,7 +854,7 @@ export interface ReorderReport {
 
 // ============ Garantías ============
 
-/** Algo vendido que se encontró por serie, folio o RUT (para ver la garantía o abrir un reclamo). */
+/** Algo vendido que se encontró por folio, RUT o nombre del cliente (para ver la garantía o abrir un reclamo). */
 export interface WarrantySaleLine {
   salesLineId: string;
   salesDocumentId: string;
@@ -876,7 +871,6 @@ export interface WarrantySaleLine {
   productName: string;
   sku: string;
   quantity: number;
-  serialNumbers: string[];
   warrantyMonths?: number;
   warrantyUntil?: string;
   inWarranty: boolean;
