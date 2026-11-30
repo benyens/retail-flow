@@ -45,6 +45,8 @@ type PurchaseLineDraft = {
   variant: VariantWithProduct | null;
   quantity: string;
   unitCost: string;
+  /** Vencimiento del lote (AAAA-MM-DD); vacío = sin fecha. */
+  expiryDate: string;
 };
 
 const newId = () =>
@@ -296,6 +298,7 @@ export default function PurchaseEntryPage() {
           variant: v,
           quantity: String(qtyDelta),
           unitCost: suggestedCost,
+          expiryDate: "",
         },
       ];
     });
@@ -308,6 +311,7 @@ export default function PurchaseEntryPage() {
         variant: vMap.get(l.variantId) ?? null,
         quantity: String(l.quantity),
         unitCost: String(l.unitCost),
+        expiryDate: "",
       }))
       .filter((x) => x.variant != null);
   };
@@ -337,6 +341,7 @@ export default function PurchaseEntryPage() {
     }
 
     if (lines.some(l => !l.variant || !Number.isFinite(Number(l.quantity)) || Number(l.quantity) <= 0 || !l.unitCost.trim() || !Number.isFinite(Number(l.unitCost)) || Number(l.unitCost) < 0)) { toast.error("Revisa cantidad y costo de todas las líneas"); return; }
+    if (lines.some(l => l.expiryDate && !/^\d{4}-\d{2}-\d{2}$/.test(l.expiryDate))) { toast.error("Revisa las fechas de vencimiento"); return; }
     const payloadLines = lines
       .filter(
         (l) =>
@@ -348,6 +353,7 @@ export default function PurchaseEntryPage() {
         variantId: l.variant!.id,
         quantity: Number(l.quantity),
         unitCost: Number(l.unitCost),
+        ...(l.expiryDate ? { expiryDate: l.expiryDate } : {}),
       }));
 
     if (payloadLines.length === 0) {
@@ -856,8 +862,9 @@ export default function PurchaseEntryPage() {
             </div>
 
             {/* Líneas de factura */}
-            <div className="border rounded-lg overflow-hidden mt-3">
-              <table className="w-full text-sm">
+            {/* En celular cada línea es una tarjeta (table-cards): con la tabla cortada no se veía el costo. */}
+            <div className="md:border md:rounded-lg md:overflow-x-auto mt-3">
+              <table className="table-cards w-full text-sm">
                 <thead className="bg-muted/60">
                   <tr>
                     <th className="px-3 py-2 text-left">
@@ -899,9 +906,9 @@ export default function PurchaseEntryPage() {
                           key={l.id}
                           className="border-t last:border-b-0"
                         >
-                          <td className="px-3 py-2">
+                          <td data-label="Producto" className="px-3 py-2 text-left">
                             {l.variant ? (
-                              <>
+                              <div className="min-w-0">
                                 <div className="font-medium">
                                   {l.variant.product.name} -{" "}
                                   {l.variant.name}
@@ -909,14 +916,26 @@ export default function PurchaseEntryPage() {
                                 <div className="text-[11px] text-muted-foreground font-mono">
                                   {l.variant.sku}
                                 </div>
-                              </>
+                                <label className="mt-1 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
+                                  Vence
+                                  <Input
+                                    type="date"
+                                    className="h-8 w-[9.5rem] text-xs"
+                                    value={l.expiryDate}
+                                    aria-label={`Vencimiento de ${l.variant.product.name}`}
+                                    onChange={(e) => setLines((prev) => prev.map((x) => (x.id === l.id ? { ...x, expiryDate: e.target.value } : x)))}
+                                  />
+                                  {l.expiryDate && l.expiryDate < localDay() && <span className="text-amber-700 dark:text-amber-400">ya vencido</span>}
+                                  {!l.expiryDate && <span className="opacity-70">(opcional)</span>}
+                                </label>
+                              </div>
                             ) : (
                               <span className="text-xs text-muted-foreground">
                                 (sin producto)
                               </span>
                             )}
                           </td>
-                          <td className="px-3 py-2 text-right">
+                          <td data-label="Cantidad" className="px-3 py-2 text-right">
                             <Input
                               type="number"
                               min={0}
@@ -937,7 +956,7 @@ export default function PurchaseEntryPage() {
                               }
                             />
                           </td>
-                          <td className="px-3 py-2 text-right">
+                          <td data-label="Costo unitario" className="px-3 py-2 text-right">
                             <Input
                               type="number"
                               min={0}
@@ -967,12 +986,10 @@ export default function PurchaseEntryPage() {
                               }
                             />
                           </td>
-                          <td className="px-3 py-2 text-right font-mono">
-                            {sub > 0
-                              ? formatCurrency(sub)
-                              : "—"}
+                          <td data-label="Subtotal" className="px-3 py-2 text-right">
+                            <span className="font-mono">{sub > 0 ? formatCurrency(sub) : "—"}</span>
                           </td>
-                          <td className="px-3 py-2 text-right">
+                          <td data-label="" className="px-3 py-2 text-right">
                             <Button
                               size="sm"
                               variant="ghost"

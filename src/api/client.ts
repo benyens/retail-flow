@@ -215,7 +215,7 @@ export interface ApiClient {
     invoiceNumber: string,
     invoiceDate: string,
     notes: string,
-    lines: { variantId: string; quantity: number; unitCost: number }[],
+    lines: { variantId: string; quantity: number; unitCost: number; expiryDate?: string }[],
     /** Contado (por defecto) o crédito con vencimiento. */
     payment?: { paid?: boolean; dueDate?: string | null; method?: import('@/types').SupplierPaymentMethod }
   ): Promise<PurchaseInvoice>;
@@ -225,6 +225,18 @@ export interface ApiClient {
   /** Pago total o parcial; en efectivo con `sessionId` sale de la caja propia abierta. */
   paySupplier(purchaseInvoiceId: string, input: { amount: number; method: import('@/types').SupplierPaymentMethod; paidAt?: string; notes?: string; sessionId?: string }): Promise<{ id: string; paidAmount: number; pending: number }>;
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }>;
+
+  // Vencimientos (ADMIN/MANAGER)
+  /** Lotes con vencimiento y lo que probablemente queda de cada uno; sin branchId, de todas las sucursales del usuario. */
+  getStockLots(filters: { branchId?: string; status?: import('@/types').StockLotStatus; days?: number }): Promise<import('@/types').StockLot[]>;
+  /** Anota un lote a mano (productos que ya estaban en la repisa). */
+  createStockLot(input: { branchId: string; variantId: string; expiryDate: string; quantity: number; notes?: string }): Promise<{ id: string }>;
+  /** Saca del stock unidades vencidas del lote (ajuste de inventario). */
+  writeOffStockLot(id: string, input: { quantity: number; notes?: string }): Promise<{ id: string; quantity: number; stock: number; closed: boolean }>;
+  /** Corrige el lote (cuánto queda, fecha o nota) sin tocar el stock. Cantidad 0 lo cierra. */
+  updateStockLot(id: string, patch: { quantity?: number; expiryDate?: string; notes?: string | null }): Promise<{ id: string; quantity: number; expiryDate: string; closed: boolean }>;
+  /** Quita el aviso del lote. */
+  closeStockLot(id: string): Promise<{ id: string }>;
 
   // Gastos del local (ADMIN/MANAGER)
   /** Gastos entre dos días (AAAA-MM-DD); sin branchId, de todas las sucursales del usuario. */

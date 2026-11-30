@@ -3,6 +3,7 @@ import { discountApprovalRoutes } from "./modules/sales/discount-approval.routes
 import { catalogImportRoutes } from "./modules/catalog/import.routes.js";
 import { expenseRoutes } from "./modules/expenses/expense.routes.js";
 import { transferRoutes } from "./modules/stock/transfer.routes.js";
+import { lotRoutes } from "./modules/stock/lot.routes.js";
 import { organizationRoutes } from "./modules/organization/organization.routes.js";
 import Fastify from "fastify";
 import cors from "@fastify/cors";
@@ -106,6 +107,7 @@ export async function buildApp() {
   await app.register(organizationRoutes);
   await app.register(transferRoutes);
   await app.register(countRoutes);
+  await app.register(lotRoutes);
   await app.register(discountApprovalRoutes);
   await app.register(catalogImportRoutes);
   await app.register(expenseRoutes);

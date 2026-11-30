@@ -2,13 +2,15 @@ import type { FastifyInstance } from "fastify";
 import { PayablesService, PayableConflictError } from "./payables.service.js";
 import { z } from "zod";
 import { PurchaseService, PurchaseConflictError } from "./purchase.service.js";
+import { expiryDay } from "../stock/lot.routes.js";
 
 const supplierSchema = z.object({
   name: z.string().min(1), rut: z.string().min(1), email: z.string().email().optional(),
   phone: z.string().optional(), address: z.string().optional(), isActive: z.boolean().default(true), businessLine: z.string().optional(),
 });
 const supplierPatchSchema = supplierSchema.partial();
-const purchaseLineSchema = z.object({ variantId: z.string().min(1), quantity: z.number().finite().positive(), unitCost: z.number().finite().nonnegative() });
+// expiryDate opcional: crea un lote con vencimiento (ver stock/lot.service.ts).
+const purchaseLineSchema = z.object({ variantId: z.string().min(1), quantity: z.number().finite().positive(), unitCost: z.number().finite().nonnegative(), expiryDate: expiryDay.optional() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD)");
 const supplierMethod = z.enum(["CASH", "CARD", "TRANSFER", "CHECK", "OTHER"]);
 const createPurchaseSchema = z.object({

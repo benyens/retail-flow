@@ -1412,6 +1412,11 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
   async getSupplierPayments(_id: string): Promise<import('@/types').SupplierPayment[]> { await delay(100); return []; }
   async paySupplier(_id: string, _input: { amount: number }): Promise<{ id: string; paidAmount: number; pending: number }> { throw new Error('No disponible en el modo de prueba'); }
   async setPurchaseDueDate(id: string, dueDate: string | null) { await delay(100); return { id, dueDate: dueDate ?? undefined }; }
+  async getStockLots(_filters: { branchId?: string; status?: import('@/types').StockLotStatus; days?: number }): Promise<import('@/types').StockLot[]> { await delay(100); return []; }
+  async createStockLot(_input: { branchId: string; variantId: string; expiryDate: string; quantity: number; notes?: string }): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
+  async writeOffStockLot(_id: string, _input: { quantity: number; notes?: string }): Promise<{ id: string; quantity: number; stock: number; closed: boolean }> { throw new Error('No disponible en el modo de prueba'); }
+  async updateStockLot(_id: string, _patch: { quantity?: number; expiryDate?: string; notes?: string | null }): Promise<{ id: string; quantity: number; expiryDate: string; closed: boolean }> { throw new Error('No disponible en el modo de prueba'); }
+  async closeStockLot(_id: string): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
   async getExpenses(_filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').Expense[]> { await delay(100); return []; }
   async createExpense(_input: import('@/types').ExpenseInput): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
   async deleteExpense(_id: string): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
@@ -1430,7 +1435,7 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
     invoiceNumber: string,
     invoiceDate: string,
     notes: string,
-    lines: { variantId: string; quantity: number; unitCost: number }[]
+    lines: { variantId: string; quantity: number; unitCost: number; expiryDate?: string }[]
   ): Promise<PurchaseInvoice> {
     await delay(400);
 

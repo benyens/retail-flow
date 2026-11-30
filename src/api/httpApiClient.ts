@@ -232,7 +232,7 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   getPurchases(branchId: string): Promise<PurchaseInvoice[]> { return get<PurchaseInvoice[]>(`/purchases${qs({ branchId })}`); }
   createPurchase(
     branchId: string, supplierId: string, invoiceNumber: string, invoiceDate: string, notes: string,
-    lines: { variantId: string; quantity: number; unitCost: number }[],
+    lines: { variantId: string; quantity: number; unitCost: number; expiryDate?: string }[],
     payment?: { paid?: boolean; dueDate?: string | null; method?: import('@/types').SupplierPaymentMethod },
   ): Promise<PurchaseInvoice> {
     return post<PurchaseInvoice>("/purchases", { branchId, supplierId, invoiceNumber, invoiceDate, notes, lines, payment });
@@ -247,6 +247,17 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }> {
     return put(`/purchases/${encodeURIComponent(purchaseInvoiceId)}/due-date`, { dueDate });
   }
+  getStockLots(filters: { branchId?: string; status?: import('@/types').StockLotStatus; days?: number }): Promise<import('@/types').StockLot[]> {
+    return get(`/stock-lots${qs({ branchId: filters.branchId, status: filters.status, days: filters.days === undefined ? undefined : String(filters.days) })}`);
+  }
+  createStockLot(input: { branchId: string; variantId: string; expiryDate: string; quantity: number; notes?: string }): Promise<{ id: string }> { return post("/stock-lots", input); }
+  writeOffStockLot(id: string, input: { quantity: number; notes?: string }): Promise<{ id: string; quantity: number; stock: number; closed: boolean }> {
+    return post(`/stock-lots/${encodeURIComponent(id)}/write-off`, input);
+  }
+  updateStockLot(id: string, patch: { quantity?: number; expiryDate?: string; notes?: string | null }): Promise<{ id: string; quantity: number; expiryDate: string; closed: boolean }> {
+    return put(`/stock-lots/${encodeURIComponent(id)}`, patch);
+  }
+  closeStockLot(id: string): Promise<{ id: string }> { return post(`/stock-lots/${encodeURIComponent(id)}/close`, {}); }
   getExpenses(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').Expense[]> {
     return get(`/expenses${qs({ branchId: filters.branchId, from: filters.from, to: filters.to })}`);
   }

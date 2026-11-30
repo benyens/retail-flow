@@ -80,7 +80,7 @@ export class PurchaseService {
 
   async createPurchase(
     branchId: string, supplierId: string, invoiceNumber: string, invoiceDate: string, notes: string,
-    lines: { variantId: string; quantity: number; unitCost: number }[], createdBy: string,
+    lines: { variantId: string; quantity: number; unitCost: number; expiryDate?: string }[], createdBy: string,
     /** Contado (por defecto, como antes) o a crédito con vencimiento. */
     payment: { paid?: boolean; dueDate?: string | null; method?: "CASH" | "CARD" | "TRANSFER" | "CHECK" | "OTHER" } = {},
   ) {
@@ -120,6 +120,17 @@ export class PurchaseService {
       await tx.inventoryMovement.create({
         data: { branchId, type: "PURCHASE", referenceId: invoice.id, referenceType: "PurchaseInvoice", createdBy, lines: { create: inventoryLines } },
       });
+
+      // Líneas con fecha de vencimiento: un lote por línea para los avisos de vencimiento.
+      const withExpiry = lines.filter((l) => l.expiryDate);
+      if (withExpiry.length) {
+        await tx.stockLot.createMany({
+          data: withExpiry.map((l) => ({
+            branchId, variantId: l.variantId, expiryDate: new Date(`${l.expiryDate}T00:00:00Z`),
+            receivedQuantity: l.quantity, quantity: l.quantity, purchaseInvoiceId: invoice.id, createdBy,
+          })),
+        });
+      }
 
       await AuditService.log(tx, { userId: createdBy, action: "CREATE_PURCHASE", entityType: "PurchaseInvoice", entityId: invoice.id, afterData: toPurchaseInvoiceDTO(invoice) });
       return toPurchaseInvoiceDTO(invoice);

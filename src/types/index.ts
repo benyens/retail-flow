@@ -264,6 +264,8 @@ export interface Dashboard {
   receivables?: { total: number; customers: number };
   /** Facturas de compra por pagar de las sucursales del panel. */
   payables?: { total: number; overdue: number; overdueCount: number; dueSoon: number };
+  /** Lotes con stock estimado vencidos o que vencen en 7 días, y lo que valen a costo. */
+  expiring?: { expired: number; soon: number; value: number };
 }
 
 /** Resumen de todas las sucursales del usuario, con una fila por sucursal. */
@@ -818,6 +820,41 @@ export interface ReorderReport {
   coverDays: number;
   generatedAt: string;
   groups: ReorderGroup[];
+}
+
+// ============ Vencimientos ============
+
+/** review: vencidos y por vencer en N días · expired: vencidos · open: todos con stock estimado · all: también los que se dan por vendidos. */
+export type StockLotStatus = 'review' | 'expired' | 'open' | 'all';
+
+/** Lote con fecha de vencimiento (de una factura de compra o anotado a mano). */
+export interface StockLot {
+  id: string;
+  branchId: string;
+  branchName: string;
+  variantId: string;
+  name: string;
+  sku: string;
+  barcode?: string;
+  /** AAAA-MM-DD */
+  expiryDate: string;
+  /** Días que faltan (negativo: vencido hace N días). */
+  daysLeft: number;
+  receivedQuantity: number;
+  /** Recibidas menos bajas y ajustes: lo más que puede quedar. */
+  quantity: number;
+  /** Lo que probablemente queda: el stock del local repartido desde el lote más nuevo. */
+  estimatedRemaining: number;
+  /** Stock actual del producto en el local. */
+  stock: number;
+  unitCost?: number;
+  /** Lo estimado que queda, a costo. */
+  valueAtRisk?: number;
+  source: 'PURCHASE' | 'MANUAL';
+  invoiceNumber?: string;
+  supplierName?: string;
+  notes?: string;
+  createdAt: string;
 }
 
 // ============ Gastos y resultado del mes ============

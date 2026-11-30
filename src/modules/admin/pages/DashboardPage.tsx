@@ -7,7 +7,7 @@ import { formatCurrency, formatDateTime } from "@/utils/format";
 import type { Dashboard, DashboardDay, Overview } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { AlertTriangle, ArrowRight, HandCoins, LayoutDashboard, TrendingDown, TrendingUp, Truck, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowRight, HandCoins, Hourglass, LayoutDashboard, TrendingDown, TrendingUp, Truck, Wallet } from "lucide-react";
 
 const weekday = new Intl.DateTimeFormat("es-CL", { weekday: "short", timeZone: "UTC" });
 const longDay = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
@@ -116,6 +116,23 @@ export default function DashboardPage() {
               {d.payables!.overdueCount === 1 ? "1 factura de proveedor vencida" : `${d.payables!.overdueCount} facturas de proveedor vencidas`}: <strong className="tabular-nums">{formatCurrency(d.payables!.overdue)}</strong>
             </span>
             <Button asChild size="sm" variant="outline" className="bg-background"><Link to="/admin/por-pagar">Ver por pagar<ArrowRight className="h-4 w-4 ml-1" aria-hidden="true" /></Link></Button>
+          </div>
+        )}
+        {d.expiring && d.expiring.expired + d.expiring.soon > 0 && (
+          <div role="status" className={d.expiring.expired > 0
+            ? "flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm"
+            : "flex flex-wrap items-center justify-between gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950/40 dark:text-amber-100"}>
+            <span className="flex items-center gap-2">
+              <Hourglass className={d.expiring.expired > 0 ? "h-4 w-4 shrink-0 text-destructive" : "h-4 w-4 shrink-0"} aria-hidden="true" />
+              <span>
+                {[
+                  d.expiring.expired > 0 ? `${d.expiring.expired} ${d.expiring.expired === 1 ? "producto vencido" : "productos vencidos"} en la repisa` : "",
+                  d.expiring.soon > 0 ? `${d.expiring.soon} ${d.expiring.soon === 1 ? "vence" : "vencen"} en los próximos 7 días` : "",
+                ].filter(Boolean).join(" y ")}
+                {d.expiring.value > 0 && <> · <strong className="tabular-nums">{formatCurrency(d.expiring.value)}</strong> a costo</>}
+              </span>
+            </span>
+            <Button asChild size="sm" variant="outline" className="bg-background"><Link to="/admin/vencimientos">Ver vencimientos<ArrowRight className="h-4 w-4 ml-1" aria-hidden="true" /></Link></Button>
           </div>
         )}
         {(d.receivables?.total ?? 0) > 0 && (

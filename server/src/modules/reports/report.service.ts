@@ -1,6 +1,7 @@
 import { CashService } from '../cash/cash.service.js';
 import { CustomerAccountService } from '../sales/customer-account.service.js';
 import { PayablesService } from '../purchases/payables.service.js';
+import { LotService } from '../stock/lot.service.js';
 import type { PrismaClient, DocumentType, DocumentStatus, Prisma } from '@prisma/client';
 
 export const chileDay = (date: Date) => new Intl.DateTimeFormat('en-CA', {
@@ -98,7 +99,7 @@ export class ReportService {
     const start = chileDayStart(days[0]!), end = chileDayStart(nextDay(today));
     const issued = { branchId: { in: branchIds }, status: 'ISSUED' as const, createdAt: { gte: start, lt: end } };
 
-    const [docs, top, openSessions, stocks, incomingTransfers, receivables, payables] = await Promise.all([
+    const [docs, top, openSessions, stocks, incomingTransfers, receivables, payables, expiring] = await Promise.all([
       this.prisma.salesDocument.findMany({ where: issued, select: { createdAt: true, total: true, docType: true } }),
       this.prisma.salesLine.groupBy({
         by: ['variantId'], where: { salesDocument: { ...issued, docType: { not: 'CREDIT_NOTE' } } },
@@ -115,6 +116,8 @@ export class ReportService {
       new CustomerAccountService(this.prisma).receivables(),
       // Facturas de compra por pagar de estas sucursales.
       new PayablesService(this.prisma).summary(branchIds),
+      // Lotes vencidos o que vencen en 7 días, con stock estimado.
+      new LotService(this.prisma).summary(branchIds, 7),
     ]);
 
     const byDay = new Map(days.map(d => [d, { day: d, net: 0, transactions: 0 }]));
@@ -144,7 +147,7 @@ export class ReportService {
           quantity: Number(t._sum.quantity ?? 0), total: Number(t._sum.subtotal ?? 0) };
       }),
       openSessions,
-      lowStock: lowStock.slice(0, 10), lowStockCount: lowStock.length, incomingTransfers, receivables, payables,
+      lowStock: lowStock.slice(0, 10), lowStockCount: lowStock.length, incomingTransfers, receivables, payables, expiring,
     };
   }
 

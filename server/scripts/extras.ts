@@ -272,7 +272,78 @@ try {
   const sumB2 = await req(mgrB.token, 'GET', `/cash-sessions/${sb2.id}/summary`);
   await req(mgrB.token, 'POST', `/cash-sessions/${sb2.id}/close`, { declaredCash: sumB2.expectedCash });
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado).`);
+  // ---------------- Vencimientos ----------------
+  const cday = (offset: number) => new Date(Date.parse(`${chileToday}T00:00:00Z`) + offset * 86_400_000).toISOString().slice(0, 10);
+  const Y = sku(30);
+  await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: B.id, dryRun: false, rows: [{ row: 2, sku: Y, name: `${run} Yogur`, price: 500, stock: 0, cost: 200 }] });
+  const vy = await app.prisma.variant.findUniqueOrThrow({ where: { sku: Y } });
+  const lotsOf = async (status: string, days = 7) =>
+    (await req(mgrB.token, 'GET', `/stock-lots?branchId=${B.id}&status=${status}&days=${days}`) as { id: string; variantId: string; expiryDate: string; daysLeft: number; estimatedRemaining: number; quantity: number; source: string; invoiceNumber?: string; supplierName?: string; valueAtRisk?: number }[])
+      .filter((l) => l.variantId === vy.id);
+  // Una factura con dos lotes del mismo producto: 10 vencen en 3 días y 20 en 40 días. La línea sin fecha no crea lote.
+  await req(mgrB.token, 'POST', '/purchases', { branchId: B.id, supplierId: supplier.id, invoiceNumber: `${run}-V1`, invoiceDate: chileToday, lines: [
+    { variantId: vy.id, quantity: 10, unitCost: 200, expiryDate: cday(3) },
+    { variantId: vy.id, quantity: 20, unitCost: 200, expiryDate: cday(40) },
+    { variantId: vx.id, quantity: 1, unitCost: 450 },
+  ] }, 201);
+  await req(mgrB.token, 'POST', '/purchases', { branchId: B.id, supplierId: supplier.id, invoiceNumber: `${run}-V2`, invoiceDate: chileToday,
+    lines: [{ variantId: vy.id, quantity: 1, unitCost: 200, expiryDate: '2026-02-30' }] }, 422);
+  assert.equal(await app.prisma.stockLot.count({ where: { variantId: vx.id } }), 0); checks++;
+  let open = await lotsOf('open');
+  assert.deepEqual(open.map((l) => [l.expiryDate, l.estimatedRemaining]), [[cday(3), 10], [cday(40), 20]]); checks++;
+  let review = await lotsOf('review');
+  assert.deepEqual(review.map((l) => [l.daysLeft, l.estimatedRemaining, l.source, l.invoiceNumber, l.supplierName, l.valueAtRisk]), [[3, 10, 'PURCHASE', `${run}-V1`, `${run} Distribuidora`, 2000]]); checks++;
+  // Se venden 25: lo que entró primero se vendió primero → quedan 5, todos del lote de 40 días.
+  const sb3 = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 0 }, 201);
+  await req(mgrB.token, 'POST', '/sales', { branchId: B.id, sessionId: sb3.id, customerId: null, docType: 'BOLETA',
+    lines: [{ variantId: vy.id, variantGroupId: vy.variantGroupId, quantity: 25, unitPrice: 500, priceSource: 'NORMAL', discountAmount: 0, subtotal: 12500 }],
+    payments: [{ method: 'CASH', amount: 12500 }] }, 201);
+  assert.equal((await lotsOf('review')).length, 0); checks++;
+  assert.deepEqual((await lotsOf('all')).map((l) => l.estimatedRemaining), [0, 5]); checks++;
+  // Anotado a mano: 4 vencidos hace 2 días. Se cree lo que dijo la persona (quedan 4 de esos y 1 del otro).
+  await req(cashier.token, 'POST', '/stock-lots', { branchId: A.id, variantId: vy.id, expiryDate: cday(-2), quantity: 4 }, 403);
+  await req(mgrB.token, 'POST', '/stock-lots', { branchId: A.id, variantId: vy.id, expiryDate: cday(-2), quantity: 4 }, 403);
+  await req(mgrB.token, 'POST', '/stock-lots', { branchId: B.id, variantId: vy.id, expiryDate: cday(-2), quantity: 0 }, 422);
+  const manual = await req(mgrB.token, 'POST', '/stock-lots', { branchId: B.id, variantId: vy.id, expiryDate: cday(-2), quantity: 4, notes: 'Repisa del fondo' }, 201);
+  review = await lotsOf('review');
+  assert.deepEqual(review.map((l) => [l.id, l.daysLeft, l.estimatedRemaining, l.source]), [[manual.id, -2, 4, 'MANUAL']]); checks++;
+  assert.deepEqual((await lotsOf('expired')).map((l) => l.id), [manual.id]); checks++;
+  const dashB = await req(mgrB.token, 'GET', `/reports/dashboard?branchId=${B.id}`);
+  assert.equal(dashB.expiring.expired >= 1, true); assert.equal(dashB.expiring.value >= 800, true); checks += 2;
+  // Dar de baja 3 vencidos: baja el stock (5 → 2) con un ajuste y el lote queda en 1.
+  const adminLot = await req(admin.token, 'POST', '/stock-lots', { branchId: A.id, variantId: vy.id, expiryDate: cday(10), quantity: 1 }, 201);
+  await req(mgrB.token, 'POST', `/stock-lots/${adminLot.id}/write-off`, { quantity: 1 }, 403);         // lote de otro local
+  await req(mgrB.token, 'POST', `/stock-lots/${manual.id}/write-off`, { quantity: 5 }, 409);           // el lote tiene 4
+  const off = await req(mgrB.token, 'POST', `/stock-lots/${manual.id}/write-off`, { quantity: 3, notes: 'Vencidos' });
+  assert.deepEqual([off.quantity, off.stock, off.closed], [1, 2, false]); checks++;
+  const offMove = await app.prisma.inventoryMovement.findFirstOrThrow({ where: { referenceType: 'StockLot', referenceId: manual.id }, include: { lines: true } });
+  assert.deepEqual([offMove.type, Number(offMove.lines[0]?.quantity), Number(offMove.lines[0]?.newStock)], ['ADJUSTMENT', -3, 2]); checks++;
+  // Dos bajas a la vez de la última unidad: solo una pasa.
+  const offRace = await Promise.all([1, 2].map(() => app.inject({ method: 'POST', url: `/api/v1/stock-lots/${manual.id}/write-off`, headers: { authorization: `Bearer ${mgrB.token}` }, payload: { quantity: 1 } })));
+  assert.deepEqual(offRace.map((r) => r.statusCode).sort(), [200, 409]); checks++;
+  const closedLot = await app.prisma.stockLot.findUniqueOrThrow({ where: { id: manual.id } });
+  assert.deepEqual([Number(closedLot.quantity), closedLot.closedReason], [0, 'WRITTEN_OFF']); checks++;
+  assert.equal(Number((await app.prisma.stock.findUniqueOrThrow({ where: { branchId_variantId: { branchId: B.id, variantId: vy.id } } })).quantity), 1); checks++;
+  // "Quedan 2" en el lote de 3 días: cuenta como revisado y se lleva el stock que queda (1).
+  const threeDays = open.find((l) => l.expiryDate === cday(3))!;
+  await req(mgrB.token, 'PUT', `/stock-lots/${threeDays.id}`, {}, 422);
+  await req(mgrB.token, 'PUT', `/stock-lots/${threeDays.id}`, { quantity: 2 });
+  review = await lotsOf('review');
+  assert.deepEqual(review.map((l) => [l.id, l.estimatedRemaining, l.quantity]), [[threeDays.id, 1, 2]]); checks++;
+  await req(mgrB.token, 'POST', `/stock-lots/${threeDays.id}/close`);
+  await req(mgrB.token, 'POST', `/stock-lots/${threeDays.id}/close`, undefined, 409);
+  await req(mgrB.token, 'POST', `/stock-lots/${threeDays.id}/write-off`, { quantity: 1 }, 409);
+  assert.equal((await lotsOf('review')).length, 0); checks++;
+  open = await lotsOf('open');
+  assert.deepEqual(open.map((l) => [l.expiryDate, l.estimatedRemaining]), [[cday(40), 1]]); checks++;
+  await req(cashier.token, 'GET', `/stock-lots?branchId=${A.id}`, undefined, 403);
+  await req(mgrB.token, 'GET', `/stock-lots?branchId=${A.id}`, undefined, 403);
+  const audits = await app.prisma.auditLog.count({ where: { entityType: 'StockLot', entityId: { in: [manual.id, threeDays.id] } } });
+  assert.equal(audits >= 5, true); checks++;                                                          // creado, 2 bajas, ajuste, cierre
+  const sum3 = await req(mgrB.token, 'GET', `/cash-sessions/${sb3.id}/summary`);
+  await req(mgrB.token, 'POST', `/cash-sessions/${sb3.id}/close`, { declaredCash: sum3.expectedCash });
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });
