@@ -36,13 +36,14 @@ const ACTIONS: Record<string, string> = {
   CREATE_CASH_REGISTER: 'Caja creada', UPDATE_CASH_REGISTER: 'Caja editada',
   CHANGE_USER_ACCESS: 'Cambio de acceso de usuario', CHANGE_USER_ROLE: 'Cambio de rol',
   CHANGE_OWN_PASSWORD: 'Cambio de contraseña propia', RESET_USER_PASSWORD: 'Contraseña asignada por admin',
+  EXPORT_BACKUP: 'Respaldo descargado',
 };
 const ENTITIES: Record<string, string> = {
   SalesDocument: 'Venta', CashSession: 'Sesión de caja', CashMovement: 'Movimiento de caja', InventoryMovement: 'Movimiento de stock',
   VariantPrice: 'Precio', PurchaseInvoice: 'Factura de compra', Product: 'Producto', VariantGroup: 'Grupo de variantes',
   Variant: 'Variante', WholesaleTier: 'Tramo mayorista', ProductCategory: 'Categoría', Supplier: 'Proveedor',
   Employee: 'Empleado', Customer: 'Cliente', User: 'Usuario', StockTransfer: 'Traslado', StockCount: 'Conteo de inventario', DiscountApproval: 'Autorización de descuento', CatalogImport: 'Importación de productos', Expense: 'Gasto', StockLot: 'Lote con vencimiento', Quote: 'Cotización', Promotion: 'Promoción',
-  PriceList: 'Lista de precios', Company: 'Empresa', Branch: 'Local', CashRegister: 'Caja',
+  PriceList: 'Lista de precios', Company: 'Empresa', Branch: 'Local', CashRegister: 'Caja', Backup: 'Respaldo',
 };
 export default function AuditPage() {
   const [entityType, setEntityType] = useState('');

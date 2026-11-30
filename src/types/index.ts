@@ -866,6 +866,26 @@ export interface SalesPatterns {
   cashiers: SalesPatternCashier[];
 }
 
+// ============ Respaldo (Excel) ============
+
+/** Cómo dejar la columna en Excel: fechas llegan como "AAAA-MM-DD[ HH:MM]" en horario de Chile. */
+export type BackupColumnKind = 'text' | 'number' | 'money' | 'date' | 'datetime';
+export type BackupCell = string | number | null;
+export interface BackupSheet {
+  name: string;
+  columns: { header: string; kind: BackupColumnKind }[];
+  rows: BackupCell[][];
+}
+export interface BackupData {
+  company: string;
+  from: string;
+  to: string;
+  generatedAt: string;
+  /** Locales incluidos (los del usuario). */
+  branches: string[];
+  sheets: BackupSheet[];
+}
+
 // ============ Promociones ============
 
 export type PromotionType = 'BUY_X_PAY_Y' | 'X_FOR_PRICE' | 'PERCENT_OFF';

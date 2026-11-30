@@ -261,6 +261,9 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns> {
     return get(`/reports/sales-patterns${qs({ branchId: filters.branchId, from: filters.from, to: filters.to })}`);
   }
+  getBackup(range: { from: string; to: string }): Promise<import('@/types').BackupData> {
+    return get(`/backup${qs({ from: range.from, to: range.to })}`);
+  }
   getActivePromotions(branchId: string): Promise<import('@/types').ActivePromotion[]> { return get(`/promotions/active${qs({ branchId })}`); }
   getPromotions(): Promise<import('@/types').Promotion[]> { return get("/promotions"); }
   createPromotion(input: import('@/types').PromotionInput): Promise<{ id: string }> { return post("/promotions", input); }

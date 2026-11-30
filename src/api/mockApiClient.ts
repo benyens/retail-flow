@@ -1424,6 +1424,12 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
     return { from: filters.from, to: filters.to, totals: { tickets: 0, sales: 0, average: 0 }, heatmap: [],
       byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, tickets: 0, sales: 0 })), byWeekday: Array.from({ length: 7 }, (_, i) => ({ dow: i + 1, tickets: 0, sales: 0 })), cashiers: [] };
   }
+  async getBackup(range: { from: string; to: string }): Promise<import('@/types').BackupData> {
+    await delay(80);
+    return { company: 'Demo', from: range.from, to: range.to, generatedAt: new Date().toISOString(), branches: [], sheets: [
+      { name: 'Productos', columns: [{ header: 'SKU', kind: 'text' }, { header: 'Producto', kind: 'text' }], rows: [] },
+    ] };
+  }
   async getActivePromotions(_branchId: string): Promise<import('@/types').ActivePromotion[]> { await delay(50); return []; }
   async getPromotions(): Promise<import('@/types').Promotion[]> { await delay(50); return []; }
   async createPromotion(_input: import('@/types').PromotionInput): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }

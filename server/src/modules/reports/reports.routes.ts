@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ReportService } from "./report.service.js";
 import { ReorderService } from "./reorder.service.js";
 import { PatternsService } from "./patterns.service.js";
+import { BackupService, BackupTooLargeError } from "./backup.service.js";
 import { AuditService } from "./audit.service.js";
 
 const dailySalesQuerySchema = z.object({
@@ -68,6 +69,32 @@ export async function reportsRoutes(fastify: FastifyInstance) {
     if (!parsed.success) return reply.status(422).send({ error: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message });
     const { branchId, from, to } = parsed.data;
     return patterns.report(branchId ? [branchId] : request.user.branchIds, from, to);
+  });
+
+  // Respaldo descargable: el navegador arma el Excel con estas hojas. Solo ADMIN, de sus locales,
+  // hasta un año por descarga y 3 descargas por minuto (cada una queda en la auditoría).
+  const backup = new BackupService(fastify.prisma);
+  const backupLimit = fastify.createRateLimit({
+    max: 3, timeWindow: '1 minute',
+    keyGenerator: (req) => `backup:${(req.user as { sub?: string } | undefined)?.sub ?? req.ip}`,
+  });
+  fastify.get('/api/v1/backup', { preHandler: [fastify.authenticate, fastify.authorize(['ADMIN'])] }, async (request, reply) => {
+    const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato esperado: YYYY-MM-DD');
+    const parsed = z.object({ from: day, to: day })
+      .refine(q => q.from <= q.to, 'La fecha inicial debe ser anterior a la final')
+      .refine(q => (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 <= 366, 'El período máximo es de un año')
+      .safeParse(request.query);
+    if (!parsed.success) return reply.status(422).send({ error: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message });
+    const limit = await backupLimit(request);
+    if (!limit.isAllowed && limit.isExceeded) {
+      return reply.status(429).send({ error: 'TOO_MANY_ATTEMPTS', message: 'Ya descargaste varios respaldos. Espera un minuto.' });
+    }
+    try {
+      return await backup.export(request.user.branchIds, parsed.data.from, parsed.data.to, request.user.sub);
+    } catch (err) {
+      if (err instanceof BackupTooLargeError) return reply.status(422).send({ error: 'BACKUP_TOO_LARGE', message: err.message });
+      throw err;
+    }
   });
 
   // Pedido sugerido: qué comprar para cubrir `coverDays` días al ritmo de los últimos `days`.

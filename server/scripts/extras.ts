@@ -532,7 +532,71 @@ try {
   await req(mgrB.token, 'GET', `/reports/sales-patterns?branchId=${A.id}&from=${chileToday}&to=${chileToday}`, undefined, 403);
   await req(admin.token, 'GET', `/reports/sales-patterns?branchId=${A.id}&from=${chileToday}&to=2020-01-01`, undefined, 422);
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero).`);
+  // ---------------- Respaldo en Excel ----------------
+  {
+    type Sheet = { name: string; columns: { header: string; kind: string }[]; rows: (string | number | null)[][] };
+    const bk = await req(admin.token, 'GET', `/backup?from=${chileToday}&to=${chileToday}`) as { branches: string[]; sheets: Sheet[] };
+    assert.deepEqual(bk.sheets.map((x) => x.name), ['Productos', 'Precios mayoristas', 'Stock', 'Clientes', 'Proveedores', 'Ventas', 'Detalle ventas', 'Compras', 'Gastos', 'Movimientos de caja', 'Cierres de caja', 'Fiado']); checks++;
+    assert.deepEqual([...bk.branches].sort(), [`${run}-A`, `${run}-B`]); checks++;
+    assert.equal(bk.sheets.every((x) => x.rows.every((r) => r.length === x.columns.length)), true); checks++;
+    const sheetOf = (b: { sheets: Sheet[] }, name: string) => {
+      const found = b.sheets.find((x) => x.name === name)!;
+      return { ...found, cell: (row: (string | number | null)[], header: string) => row[found.columns.findIndex((c) => c.header === header)] };
+    };
+    const both = { in: [A.id, B.id] };
+    const dayRange = { gte: new Date(`${chileToday}T00:00:00Z`), lt: new Date(Date.parse(`${chileToday}T00:00:00Z`) + 86_400_000) };
+    const ventas = sheetOf(bk, 'Ventas');
+    const docsDb = await app.prisma.salesDocument.findMany({ where: { branchId: both }, orderBy: { createdAt: 'asc' } });
+    assert.equal(ventas.rows.length, docsDb.length); checks++;
+    assert.equal(ventas.rows.every((r) => [`${run}-A`, `${run}-B`].includes(String(ventas.cell(r, 'Local')))), true); checks++;
+    const chileStamp = (d: Date) => {
+      const p = Object.fromEntries(new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(d).map((x) => [x.type, x.value]));
+      return `${p.year}-${p.month}-${p.day} ${p.hour}:${p.minute}`;
+    };
+    assert.equal(ventas.cell(ventas.rows[0], 'Fecha'), chileStamp(docsDb[0].createdAt)); checks++;                  // hora de Chile
+    assert.equal(ventas.rows.reduce((t, r) => t + Number(ventas.cell(r, 'Total')), 0), docsDb.reduce((t, d) => t + Number(d.total), 0)); checks++;
+    assert.equal(ventas.columns.find((c) => c.header === 'Fecha')?.kind, 'datetime'); checks++;
+    const detalle = sheetOf(bk, 'Detalle ventas');
+    assert.equal(detalle.rows.length, await app.prisma.salesLine.count({ where: { salesDocument: { branchId: both } } })); checks++;
+    assert.equal(detalle.rows.some((r) => detalle.cell(r, 'Promoción') === `${run} 2x1`), true); checks++;
+    const productos = sheetOf(bk, 'Productos');
+    const arrozRow = productos.rows.find((r) => productos.cell(r, 'SKU') === sku(1))!;
+    const arrozNow = await app.prisma.variant.findUniqueOrThrow({ where: { sku: sku(1) }, include: { prices: { where: { priceListId: list.id } } } });
+    assert.equal(productos.cell(arrozRow, /^precio\b/i.test(list.name) ? list.name : `Precio ${list.name}`), Number(arrozNow.prices[0].price)); checks++;
+    assert.equal(productos.cell(arrozRow, 'Costo neto'), Number(arrozNow.lastPurchaseCost)); checks++;
+    assert.equal(sheetOf(bk, 'Precios mayoristas').rows.length, await app.prisma.wholesaleTier.count()); checks++;
+    const stockSheet = sheetOf(bk, 'Stock');
+    assert.equal(stockSheet.rows.length, await app.prisma.stock.count({ where: { branchId: both } })); checks++;
+    const clientes = sheetOf(bk, 'Clientes');
+    const vecina = await app.prisma.customer.findUniqueOrThrow({ where: { id: customer.id } });
+    assert.equal(clientes.cell(clientes.rows.find((r) => clientes.cell(r, 'RUT') === vecina.rut)!, 'Deuda'), Number(vecina.balance)); checks++;
+    assert.equal(sheetOf(bk, 'Compras').rows.length, await app.prisma.purchaseInvoice.count({ where: { branchId: both, invoiceDate: dayRange } })); checks++;
+    assert.equal(sheetOf(bk, 'Gastos').rows.length, await app.prisma.expense.count({ where: { branchId: both, date: dayRange } })); checks++;
+    assert.equal(sheetOf(bk, 'Movimientos de caja').rows.length, await app.prisma.cashMovement.count({ where: { cashSession: { cashRegister: { branchId: both } } } })); checks++;
+    assert.equal(sheetOf(bk, 'Cierres de caja').rows.length, await app.prisma.cashSession.count({ where: { closedAt: { not: null }, cashRegister: { branchId: both } } })); checks++;
+    assert.equal(sheetOf(bk, 'Fiado').rows.length, await app.prisma.customerAccountEntry.count({ where: { branchId: both } })); checks++;
+    const backupAudit = await app.prisma.auditLog.findFirst({ where: { action: 'EXPORT_BACKUP', userId: admin.user.id }, orderBy: { createdAt: 'desc' } });
+    assert.equal((backupAudit?.afterData as { rows?: Record<string, number> } | null)?.rows?.Ventas, ventas.rows.length); checks++;
+    // Un ADMIN con un solo local solo respalda ese local (los maestros van completos igual).
+    const adminA = await actor('ADMIN', [A.id], 'adminA');
+    const bkA = await req(adminA.token, 'GET', `/backup?from=${chileToday}&to=${chileToday}`) as { branches: string[]; sheets: Sheet[] };
+    assert.deepEqual(bkA.branches, [`${run}-A`]); checks++;
+    for (const name of ['Ventas', 'Stock', 'Movimientos de caja', 'Fiado']) {
+      const x = sheetOf(bkA, name);
+      assert.equal(x.rows.every((r) => x.cell(r, 'Local') === `${run}-A`), true, name); checks++;
+    }
+    assert.equal(sheetOf(bkA, 'Productos').rows.length, productos.rows.length); checks++;
+    await req(mgrB.token, 'GET', `/backup?from=${chileToday}&to=${chileToday}`, undefined, 403);
+    await req(cashier.token, 'GET', `/backup?from=${chileToday}&to=${chileToday}`, undefined, 403);
+    await req(admin.token, 'GET', `/backup?from=${chileToday}&to=2020-01-01`, undefined, 422);
+    await req(admin.token, 'GET', `/backup?from=2020-01-01&to=${chileToday}`, undefined, 422);            // más de un año
+    await req(admin.token, 'GET', `/backup?from=hoy&to=${chileToday}`, undefined, 422);
+    await req(admin.token, 'GET', `/backup?from=${chileToday}&to=${chileToday}`);                       // 2.ª y 3.ª del minuto
+    await req(admin.token, 'GET', `/backup?from=${chileToday}&to=${chileToday}`);
+    await req(admin.token, 'GET', `/backup?from=${chileToday}&to=${chileToday}`, undefined, 429);       // 4.ª: límite
+  }
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

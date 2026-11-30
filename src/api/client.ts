@@ -237,6 +237,8 @@ export interface ApiClient {
 
   /** Ventas por hora y día de la semana, y desempeño por cajero/a (ADMIN/MANAGER). */
   getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns>;
+  /** Respaldo para Excel (solo ADMIN): maestros completos y movimientos del rango, de sus locales. */
+  getBackup(range: { from: string; to: string }): Promise<import('@/types').BackupData>;
 
   // Promociones
   /** Las vigentes hoy en el local (para la caja). */
