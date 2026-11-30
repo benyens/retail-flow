@@ -774,7 +774,49 @@ try {
     assert.deepEqual([tablet.product.warrantyMonths, celular.warrantyMonths], [6, null]); checks++;
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías).`);
+  // ---------------- Resumen del día ----------------
+  {
+    type Day = {
+      branchName: string; date: string;
+      sales: { tickets: number; gross: number; refunds: number; net: number; average: number; tax: number; netWithoutTax: number; discounts: number; promoDiscounts: number; manualDiscounts: number; voidedCount: number; voidedTotal: number };
+      profit: { netRevenue: number; cost: number; profit: number };
+      payments: Record<string, number>;
+      categories: { label: string; netRevenue: number }[]; products: { label: string; units: number; netRevenue: number }[];
+      cashiers: { name: string; tickets: number; total: number }[];
+      sessions: { id: string; status: string; cardDifference?: number }[];
+      movements: { in: number; out: number; items: unknown[] }; expenses: { total: number; items: unknown[] };
+      account: { charged: number; paid: number }; purchases: { count: number; total: number };
+    };
+    const ds = await req(admin.token, 'GET', `/reports/day-summary?branchId=${B.id}&date=${chileToday}`) as Day;
+    const docsB = await app.prisma.salesDocument.findMany({ where: { branchId: B.id, status: 'ISSUED' }, include: { payments: true } });
+    const salesB = docsB.filter((d) => d.docType !== 'CREDIT_NOTE'), cnB = docsB.filter((d) => d.docType === 'CREDIT_NOTE');
+    const total = (list: typeof docsB) => Math.round(list.reduce((t, d) => t + Number(d.total), 0));
+    assert.deepEqual([ds.branchName, ds.sales.tickets, ds.sales.gross, ds.sales.refunds, ds.sales.net], [B.name, salesB.length, total(salesB), total(cnB), total(salesB) - total(cnB)]); checks++;
+    const card = (list: typeof docsB) => list.reduce((t, d) => t + d.payments.filter((p) => p.method === 'CARD').reduce((u, p) => u + Number(p.amount), 0), 0);
+    assert.equal(ds.payments.CARD, Math.round(card(salesB) - card(cnB))); checks++;
+    assert.equal(ds.sales.tax + ds.sales.netWithoutTax, ds.sales.net); checks++;
+    assert.equal(ds.sales.manualDiscounts + ds.sales.promoDiscounts, ds.sales.discounts); checks++;
+    const profitB = await req(admin.token, 'GET', `/reports/profit?branchId=${B.id}&from=${chileToday}&to=${chileToday}&groupBy=category`);
+    assert.deepEqual([ds.profit.netRevenue, ds.profit.profit], [profitB.totals.netRevenue, profitB.totals.profit]); checks++;
+    assert.equal(ds.cashiers.reduce((t, c) => t + c.tickets, 0), salesB.length); checks++;
+    const sessionsB = await app.prisma.cashSession.count({ where: { cashRegister: { branchId: B.id } } });
+    assert.equal(ds.sessions.length, sessionsB); checks++;                                                       // todas de hoy
+    assert.equal(ds.sessions.some((x) => x.cardDifference === -500), true); checks++;                          // la cuadratura de tarjetas
+    assert.equal(ds.movements.items.length, await app.prisma.cashMovement.count({ where: { cashSession: { cashRegister: { branchId: B.id } } } })); checks++;
+    assert.equal(ds.products.length <= 10 && ds.products.every((x, i, a) => i === 0 || a[i - 1]!.netRevenue >= x.netRevenue), true); checks++;
+    const charged = await app.prisma.customerAccountEntry.aggregate({ where: { branchId: A.id, type: 'CHARGE' }, _sum: { amount: true } });
+    const dsA = await req(admin.token, 'GET', `/reports/day-summary?branchId=${A.id}&date=${chileToday}`) as Day;
+    assert.equal(dsA.account.charged, Math.round(Number(charged._sum.amount ?? 0))); checks++;
+    const paidA = await app.prisma.customerAccountEntry.aggregate({ where: { branchId: A.id, type: 'PAYMENT' }, _sum: { amount: true } });
+    assert.equal(dsA.account.paid, Math.round(Math.abs(Number(paidA._sum.amount ?? 0)))); checks++;
+    const empty = await req(admin.token, 'GET', `/reports/day-summary?branchId=${A.id}&date=2020-01-01`) as Day;
+    assert.deepEqual([empty.sales.tickets, empty.sales.net, empty.sessions.length, empty.movements.items.length, empty.expenses.total], [0, 0, 0, 0, 0]); checks++;
+    await req(cashier.token, 'GET', `/reports/day-summary?branchId=${A.id}&date=${chileToday}`, undefined, 403);
+    await req(mgrB.token, 'GET', `/reports/day-summary?branchId=${A.id}&date=${chileToday}`, undefined, 403);
+    await req(admin.token, 'GET', `/reports/day-summary?branchId=${A.id}&date=hoy`, undefined, 422);
+  }
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

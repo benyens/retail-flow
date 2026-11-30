@@ -1425,6 +1425,17 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
     return { from: filters.from, to: filters.to, totals: { tickets: 0, sales: 0, average: 0 }, heatmap: [],
       byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, tickets: 0, sales: 0 })), byWeekday: Array.from({ length: 7 }, (_, i) => ({ dow: i + 1, tickets: 0, sales: 0 })), cashiers: [] };
   }
+  async getDaySummary(branchId: string, date: string): Promise<import('@/types').DaySummary> {
+    await delay(60);
+    const zero = { CASH: 0, CARD: 0, TRANSFER: 0, CHECK: 0, OTHER: 0, ACCOUNT: 0 };
+    return {
+      branchId, branchName: 'Demo', date, generatedAt: new Date().toISOString(),
+      sales: { tickets: 0, gross: 0, refunds: 0, net: 0, average: 0, netWithoutTax: 0, tax: 0, discounts: 0, promoDiscounts: 0, manualDiscounts: 0, voidedCount: 0, voidedTotal: 0, byDocType: { BOLETA: 0, FACTURA: 0, CREDIT_NOTE: 0 } },
+      profit: { units: 0, netRevenue: 0, cost: 0, profit: 0, marginPct: null, netRevenueWithoutCost: 0, costEstimated: false },
+      payments: zero, categories: [], products: [], cashiers: [], sessions: [],
+      movements: { in: 0, out: 0, items: [] }, expenses: { total: 0, items: [] }, account: { charged: 0, paid: 0 }, purchases: { count: 0, total: 0 },
+    };
+  }
   async searchWarranties(_q: string): Promise<import('@/types').WarrantySaleLine[]> { await delay(60); return []; }
   async getWarrantyClaims(_filters: { branchId?: string; status?: 'open' | 'closed' | 'all'; search?: string }): Promise<import('@/types').WarrantyClaim[]> { await delay(60); return []; }
   async getWarrantyClaim(_id: string): Promise<import('@/types').WarrantyClaim> { throw new Error('Garantías no disponibles en modo demo'); }

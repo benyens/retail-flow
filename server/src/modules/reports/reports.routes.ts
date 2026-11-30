@@ -3,6 +3,7 @@ import { z } from "zod";
 import { ReportService } from "./report.service.js";
 import { ReorderService } from "./reorder.service.js";
 import { DeadStockService } from "./dead-stock.service.js";
+import { DaySummaryService } from "./day-summary.service.js";
 import { PatternsService } from "./patterns.service.js";
 import { BackupService, BackupTooLargeError } from "./backup.service.js";
 import { AuditService } from "./audit.service.js";
@@ -129,6 +130,14 @@ export async function reportsRoutes(fastify: FastifyInstance) {
     const parsed = z.object({ branchId: z.string().min(1) }).safeParse(request.query);
     if (!parsed.success) return reply.status(422).send({ error: 'VALIDATION_ERROR', message: 'branchId es requerido' });
     return reportService.getDashboard(parsed.data.branchId);
+  });
+
+  // Resumen del día de un local (para imprimir o mandar por WhatsApp).
+  const daySummary = new DaySummaryService(fastify.prisma);
+  fastify.get("/api/v1/reports/day-summary", { preHandler: [fastify.authenticate, fastify.authorize(["ADMIN", "MANAGER"])] }, async (request, reply) => {
+    const parsed = z.object({ branchId: z.string().min(1), date: day }).safeParse(request.query);
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
+    return daySummary.summary(parsed.data.branchId, parsed.data.date);
   });
 
   fastify.get(

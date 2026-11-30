@@ -854,6 +854,50 @@ export interface ReorderReport {
   groups: ReorderGroup[];
 }
 
+// ============ Resumen del día ============
+
+export interface DaySummary {
+  branchId: string;
+  branchName: string;
+  /** AAAA-MM-DD (horario de Chile). */
+  date: string;
+  generatedAt: string;
+  sales: {
+    /** Boletas y facturas emitidas. */
+    tickets: number;
+    gross: number;
+    /** Notas de crédito del día. */
+    refunds: number;
+    net: number;
+    average: number;
+    netWithoutTax: number;
+    tax: number;
+    discounts: number;
+    promoDiscounts: number;
+    manualDiscounts: number;
+    voidedCount: number;
+    voidedTotal: number;
+    byDocType: { BOLETA: number; FACTURA: number; CREDIT_NOTE: number };
+  };
+  /** Ganancia bruta estimada (mismo cálculo que el reporte de ganancia). */
+  profit: { units: number; netRevenue: number; cost: number; profit: number; marginPct: number | null; netRevenueWithoutCost: number; costEstimated: boolean };
+  /** Cobrado por medio de pago, neto de devoluciones. */
+  payments: Record<PaymentMethod, number>;
+  categories: { label: string; units: number; netRevenue: number; profit: number; marginPct: number | null }[];
+  products: { label: string; sku?: string; units: number; netRevenue: number }[];
+  cashiers: { userId: string; name: string; tickets: number; total: number }[];
+  sessions: {
+    id: string; registerName: string; userName: string; status: 'OPEN' | 'CLOSED'; openedAt: string; closedAt?: string;
+    initialFund: number; expectedCash: number; declaredCash?: number; difference?: number;
+    cardExpected?: number; cardDeclared?: number; cardDifference?: number;
+  }[];
+  movements: { in: number; out: number; items: { createdAt: string; registerName: string; type: 'IN' | 'OUT'; concept: string; amount: number; reason: string }[] };
+  expenses: { total: number; items: { category: string; description: string; amount: number; method: string }[] };
+  /** Fiado: cargado (ventas fiadas) y abonado. */
+  account: { charged: number; paid: number };
+  purchases: { count: number; total: number };
+}
+
 // ============ Garantías ============
 
 /** Algo vendido que se encontró por folio, RUT o nombre del cliente (para ver la garantía o abrir un reclamo). */

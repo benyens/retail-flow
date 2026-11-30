@@ -4,6 +4,7 @@ import { useApp } from '@/state/AppContext';
 import { cn } from '@/lib/utils';
 import {
   DatabaseBackup,
+  CalendarCheck,
   ShieldCheck,
   PackageX,
   ShoppingCart,
@@ -60,6 +61,7 @@ const posLinks = [
 
 const adminLinks = [
   { to: '/inicio', icon: LayoutDashboard, label: 'Inicio' },
+  { to: '/admin/resumen-dia', icon: CalendarCheck, label: 'Resumen del día' },
   { to: '/admin/catalogo', icon: Package, label: 'Catálogo' },
   { to: '/admin/precios', icon: DollarSign, label: 'Precios' },
   { to: '/admin/promociones', icon: BadgePercent, label: 'Promociones' },

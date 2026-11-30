@@ -80,7 +80,10 @@ export default function DashboardPage() {
   return (
     <div className="p-4 md:p-6 lg:p-8 space-y-5 max-w-6xl">
       <header>
-        <h1 className="text-2xl font-bold flex items-center gap-2"><LayoutDashboard className="h-6 w-6" aria-hidden="true" />Inicio</h1>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h1 className="text-2xl font-bold flex items-center gap-2"><LayoutDashboard className="h-6 w-6" aria-hidden="true" />Inicio</h1>
+          <Button asChild size="sm" variant="outline"><Link to="/admin/resumen-dia">Resumen del día<ArrowRight className="h-4 w-4 ml-1" aria-hidden="true" /></Link></Button>
+        </div>
         <p className="text-muted-foreground">{firstName ? `Hola, ${firstName}. ` : ""}{scope === "all" ? "Todas las sucursales" : selectedBranch.name} · {longDay.format(dayDate(d?.today.day ?? new Date().toISOString().slice(0, 10)))}</p>
         {multi && (
           <div role="tablist" aria-label="Alcance del resumen" className="mt-3 inline-flex rounded-lg border p-0.5 bg-muted/40">
