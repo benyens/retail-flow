@@ -261,6 +261,21 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns> {
     return get(`/reports/sales-patterns${qs({ branchId: filters.branchId, from: filters.from, to: filters.to })}`);
   }
+  searchWarranties(q: string): Promise<import('@/types').WarrantySaleLine[]> {
+    return get(`/warranties/search${qs({ q })}`);
+  }
+  getWarrantyClaims(filters: { branchId?: string; status?: 'open' | 'closed' | 'all'; search?: string }): Promise<import('@/types').WarrantyClaim[]> {
+    return get(`/warranty-claims${qs({ branchId: filters.branchId, status: filters.status, search: filters.search || undefined })}`);
+  }
+  getWarrantyClaim(id: string): Promise<import('@/types').WarrantyClaim> {
+    return get(`/warranty-claims/${encodeURIComponent(id)}`);
+  }
+  createWarrantyClaim(input: import('@/types').WarrantyClaimInput): Promise<import('@/types').WarrantyClaim> {
+    return post(`/warranty-claims`, input);
+  }
+  updateWarrantyClaimStatus(id: string, input: { status: import('@/types').WarrantyClaimStatus; note?: string; resolution?: import('@/types').WarrantyResolution; resolutionNotes?: string }): Promise<import('@/types').WarrantyClaim> {
+    return post(`/warranty-claims/${encodeURIComponent(id)}/status`, input);
+  }
   getDeadStock(branchId: string, days: number): Promise<import('@/types').DeadStockReport> {
     return get(`/reports/dead-stock${qs({ branchId, days: String(days) })}`);
   }

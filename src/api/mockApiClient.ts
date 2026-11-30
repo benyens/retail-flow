@@ -1425,6 +1425,11 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
     return { from: filters.from, to: filters.to, totals: { tickets: 0, sales: 0, average: 0 }, heatmap: [],
       byHour: Array.from({ length: 24 }, (_, hour) => ({ hour, tickets: 0, sales: 0 })), byWeekday: Array.from({ length: 7 }, (_, i) => ({ dow: i + 1, tickets: 0, sales: 0 })), cashiers: [] };
   }
+  async searchWarranties(_q: string): Promise<import('@/types').WarrantySaleLine[]> { await delay(60); return []; }
+  async getWarrantyClaims(_filters: { branchId?: string; status?: 'open' | 'closed' | 'all'; search?: string }): Promise<import('@/types').WarrantyClaim[]> { await delay(60); return []; }
+  async getWarrantyClaim(_id: string): Promise<import('@/types').WarrantyClaim> { throw new Error('Garantías no disponibles en modo demo'); }
+  async createWarrantyClaim(_input: import('@/types').WarrantyClaimInput): Promise<import('@/types').WarrantyClaim> { throw new Error('Garantías no disponibles en modo demo'); }
+  async updateWarrantyClaimStatus(_id: string, _input: { status: import('@/types').WarrantyClaimStatus }): Promise<import('@/types').WarrantyClaim> { throw new Error('Garantías no disponibles en modo demo'); }
   async getDeadStock(branchId: string, days: number): Promise<import('@/types').DeadStockReport> {
     await delay(80);
     return { branchId, days, generatedAt: new Date().toISOString(), totals: { items: 0, units: 0, costValue: 0, priceValue: 0, withoutCost: 0 }, items: [] };

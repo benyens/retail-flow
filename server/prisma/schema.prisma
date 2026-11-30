@@ -45,6 +45,7 @@ model Branch {
   stockLots         StockLot[]
   quotes            Quote[]
   promotionBranches PromotionBranch[]
+  warrantyClaims    WarrantyClaim[]
 
   @@index([priceListId])
   @@map("branches")
@@ -103,6 +104,10 @@ model Product {
   categoryId  String?
   isActive    Boolean  @default(true)
   createdAt   DateTime @default(now())
+  /// Meses de garantía que se informan al vender (null = sin garantía informada).
+  warrantyMonths Int?
+  /// Pide un número de serie por unidad al vender (celulares, notebooks…).
+  requiresSerial Boolean @default(false)
 
   category        ProductCategory?       @relation(fields: [categoryId], references: [id])
   variants        Variant[]
@@ -505,9 +510,15 @@ model SalesLine {
   /// Promoción que aplicó el servidor y cuánto del descuento le corresponde (no cuenta para el tope del cajero).
   promotionId               String?
   promoDiscount             Decimal?    @db.Decimal(12, 2)
+  /// Números de serie vendidos (en mayúsculas; uno por unidad si el producto los pide).
+  serialNumbers             String[]    @default([])
+  /// Meses de garantía del producto al momento de vender.
+  warrantyMonths            Int?
 
-  salesDocument SalesDocument @relation(fields: [salesDocumentId], references: [id], onDelete: Cascade)
+  salesDocument  SalesDocument   @relation(fields: [salesDocumentId], references: [id], onDelete: Cascade)
+  warrantyClaims WarrantyClaim[]
 
+  @@index([serialNumbers], type: Gin)
   @@map("sales_lines")
 }
 
@@ -996,3 +1007,71 @@ model PromotionBranch {
   @@map("promotion_branches")
 }
 
+
+enum WarrantyClaimStatus {
+  RECEIVED
+  IN_REPAIR
+  READY
+  DELIVERED
+  CANCELLED
+}
+
+enum WarrantyResolution {
+  REPAIRED
+  REPLACED
+  REFUNDED
+  NO_FAULT
+  REJECTED
+}
+
+/// Reclamo de garantía o servicio técnico: el cliente deja un producto con una falla.
+/// Recibido → (en revisión) → listo para entregar (con resolución) → entregado; o anulado.
+model WarrantyClaim {
+  id              String              @id @default(cuid())
+  number          Int                 @unique @default(autoincrement())
+  branchId        String
+  /// Línea de la venta original, si se encontró (de ahí salen producto, cliente y fechas).
+  salesLineId     String?
+  variantId       String?
+  productName     String
+  serialNumber    String?
+  customerName    String
+  customerPhone   String?
+  customerRut     String?
+  /// Día de compra y hasta cuándo cubre (medianoche UTC del día, como las demás fechas de solo día).
+  purchaseDate    DateTime?
+  warrantyUntil   DateTime?
+  /// Si estaba en garantía el día que se recibió.
+  inWarranty      Boolean             @default(false)
+  problem         String
+  accessories     String?
+  status          WarrantyClaimStatus @default(RECEIVED)
+  resolution      WarrantyResolution?
+  resolutionNotes String?
+  createdBy       String
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  closedAt        DateTime?
+
+  branch    Branch               @relation(fields: [branchId], references: [id])
+  salesLine SalesLine?           @relation(fields: [salesLineId], references: [id])
+  events    WarrantyClaimEvent[]
+
+  @@index([branchId, status])
+  @@index([serialNumber])
+  @@map("warranty_claims")
+}
+
+model WarrantyClaimEvent {
+  id        String              @id @default(cuid())
+  claimId   String
+  status    WarrantyClaimStatus
+  note      String?
+  createdBy String
+  createdAt DateTime            @default(now())
+
+  claim WarrantyClaim @relation(fields: [claimId], references: [id], onDelete: Cascade)
+
+  @@index([claimId])
+  @@map("warranty_claim_events")
+}

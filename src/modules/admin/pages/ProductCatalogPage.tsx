@@ -67,6 +67,9 @@ type ProductFormState = {
   category: string;
   isActive: boolean;
   hasVariants: boolean;
+  /** Meses de garantía ("" = sin garantía). */
+  warrantyMonths: string;
+  requiresSerial: boolean;
   // Campos para variante automática cuando NO tiene variantes
   autoSku: string;
   autoBarcode: string;
@@ -129,6 +132,8 @@ export default function ProductCatalogPage() {
       category: "",
       isActive: true,
       hasVariants: true,
+      warrantyMonths: "",
+      requiresSerial: false,
       autoSku: "",
       autoBarcode: "",
       autoUnit: "UN",
@@ -255,6 +260,8 @@ export default function ProductCatalogPage() {
       category: "",
       isActive: true,
       hasVariants: true,
+      warrantyMonths: "",
+      requiresSerial: false,
       autoSku: "",
       autoBarcode: "",
       autoUnit: "UN",
@@ -272,6 +279,8 @@ export default function ProductCatalogPage() {
       category: p.category ?? "",
       isActive: p.isActive,
       hasVariants: true, // por defecto asumimos que sí tiene variantes
+      warrantyMonths: p.warrantyMonths ? String(p.warrantyMonths) : "",
+      requiresSerial: !!p.requiresSerial,
       autoSku: "",
       autoBarcode: "",
       autoUnit: "UN",
@@ -286,6 +295,13 @@ export default function ProductCatalogPage() {
       return;
     }
 
+    const warrantyText = productForm.warrantyMonths.trim();
+    const warrantyMonths = warrantyText ? Number(warrantyText) : null;
+    if (warrantyMonths != null && (!Number.isInteger(warrantyMonths) || warrantyMonths < 1 || warrantyMonths > 120)) {
+      toast.error("La garantía va en meses enteros, de 1 a 120 (vacío = sin garantía)");
+      return;
+    }
+
     setIsSavingProduct(true);
     try {
       const payload: Omit<Product, "id"> = {
@@ -294,6 +310,8 @@ export default function ProductCatalogPage() {
           productForm.description.trim() || undefined,
         category: productForm.category.trim() || "",
         isActive: productForm.isActive,
+        warrantyMonths,
+        requiresSerial: productForm.requiresSerial,
       };
 
       let saved: Product;
@@ -868,6 +886,39 @@ export default function ProductCatalogPage() {
                   }
                   placeholder="Opcional"
                 />
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div className="space-y-1.5">
+                  <label htmlFor="product-warranty" className="text-xs font-medium">
+                    Garantía (meses)
+                  </label>
+                  <Input
+                    id="product-warranty"
+                    inputMode="numeric"
+                    value={productForm.warrantyMonths}
+                    onChange={(e) =>
+                      setProductForm((prev) => ({
+                        ...prev,
+                        warrantyMonths: e.target.value.replace(/[^0-9]/g, ""),
+                      }))
+                    }
+                    placeholder="Sin garantía"
+                  />
+                </div>
+                <label className="flex items-center gap-2 text-xs font-medium pb-2">
+                  <Switch
+                    checked={productForm.requiresSerial}
+                    onCheckedChange={(checked) =>
+                      setProductForm((prev) => ({ ...prev, requiresSerial: checked }))
+                    }
+                    aria-describedby="product-serial-help"
+                  />
+                  Pedir N° de serie al vender
+                </label>
+                <p id="product-serial-help" className="sm:col-span-2 -mt-1 text-[11px] text-muted-foreground">
+                  Para celulares, notebooks y similares: la caja pide la serie o IMEI de cada unidad y queda en el comprobante con la garantía.
+                </p>
               </div>
 
               <div className="flex items-center justify-between gap-4 border-t pt-3 mt-2">

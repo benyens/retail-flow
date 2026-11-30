@@ -14,13 +14,22 @@ const STATUS_NOTE = { VOID_INTERNAL: "ANULADA", PENDING_ISSUE: "PENDIENTE", REJE
 const qty = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 3 });
 const WIDTH_PREF = "receipt_width";
 
+const dmy = (day: string) => day.split("-").reverse().join("-");
+/** "Garantía 12 meses, hasta 30-11-2027". */
+const warrantyLine = (l: Receipt["lines"][number]) =>
+  l.warrantyMonths ? `Garantía ${l.warrantyMonths} ${l.warrantyMonths === 1 ? "mes" : "meses"}${l.warrantyUntil ? `, hasta ${dmy(l.warrantyUntil)}` : ""}` : null;
+
 /** Texto plano del comprobante, para WhatsApp o correo. */
 function receiptText(r: Receipt): string {
   const d = r.document;
   const lines = [
     r.company.name, `RUT ${r.company.rut}`, r.branch.name, "",
     `${DOC_LABEL[d.docType]} ${d.folio ? `N° ${d.folio}` : ""}`.trim(), formatDateTime(d.createdAt), "",
-    ...r.lines.map((l) => `${qty.format(l.quantity)} x ${l.name}  ${formatCurrency(l.subtotal)}${l.discountAmount ? ` (desc. −${formatCurrency(l.discountAmount)})` : ""}`), "",
+    ...r.lines.flatMap((l) => [
+      `${qty.format(l.quantity)} x ${l.name}  ${formatCurrency(l.subtotal)}${l.discountAmount ? ` (desc. −${formatCurrency(l.discountAmount)})` : ""}`,
+      ...(l.serialNumbers?.length ? [`   N° serie: ${l.serialNumbers.join(", ")}`] : []),
+      ...(warrantyLine(l) ? [`   ${warrantyLine(l)}`] : []),
+    ]), "",
     ...(d.discountTotal ? [`Descuentos −${formatCurrency(d.discountTotal)}`] : []),
     `Neto ${formatCurrency(d.subtotal)}`, `IVA ${formatCurrency(d.tax)}`, `TOTAL ${formatCurrency(d.total)}`, "",
     "Comprobante interno, no válido como documento tributario.",
@@ -113,6 +122,8 @@ export default function ReceiptPage() {
                     <span className="break-words min-w-0">{l.promotionName ? `Promo ${l.promotionName}` : "Descuento"}</span><span>−{formatCurrency(l.discountAmount)}</span>
                   </p>
                 )}
+                {!!l.serialNumbers?.length && <p className="break-all">N° serie: {l.serialNumbers.join(", ")}</p>}
+                {warrantyLine(l) && <p>{warrantyLine(l)}</p>}
               </li>
             ))}
           </ul>

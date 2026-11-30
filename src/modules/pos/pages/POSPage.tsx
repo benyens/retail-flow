@@ -29,6 +29,7 @@ import {
   Pencil,
   Boxes,
   Tag,
+  ScanLine,
 } from "lucide-react";
 import { formatCurrency, formatDateTime } from "@/utils/format";
 import CashCounter from "@/components/CashCounter";
@@ -61,6 +62,8 @@ import { PriceEditDialog } from "@/modules/pos/components/PriceEditDialog";
 import DiscountDialog from "@/modules/pos/components/DiscountDialog";
 import ApprovalDialog from "@/modules/pos/components/ApprovalDialog";
 import AccountPaymentDialog from "@/modules/pos/components/AccountPaymentDialog";
+import { SerialsDialog } from "@/modules/pos/components/SerialsDialog";
+import { missingSerials } from "@/utils/warranty";
 import { codeCandidates } from "@/utils/barcode";
 import { applyDiscounts, cashierExcess, exceedsCashierCap, type DiscountRule } from "@/utils/discounts";
 import type { DiscountApproval } from "@/types";
@@ -148,8 +151,22 @@ export default function POSPage() {
   const cart = useMemo(() => applyDiscounts(baseCart, lineDiscounts, cartDiscount, promoMap), [baseCart, lineDiscounts, cartDiscount, promoMap]);
   // Cotización que se está vendiendo (al cobrar queda vendida).
   const [quoteRef, setQuoteRef] = useState<{ id: string; number: number } | null>(null);
+  // Números de serie por variante (productos que los piden, como celulares): sin todos no se cobra.
+  const [serials, setSerials] = useState<Record<string, string[]>>({});
+  const [serialTarget, setSerialTarget] = useState<{ variantId: string; thenPay?: boolean } | null>(null);
+  useEffect(() => {
+    setSerials((prev) => {
+      const present = new Set(baseCart.lines.map((l) => l.variantId));
+      const stale = Object.keys(prev).filter((id) => !present.has(id));
+      if (!stale.length) return prev;
+      const next = { ...prev };
+      stale.forEach((id) => delete next[id]);
+      return next;
+    });
+  }, [baseCart.lines]);
   const clearCart = () => {
     setCart(emptyCart);
+    setSerials({});
     setLineDiscounts({});
     setCartDiscount(null);
     setDiscountReason("");
@@ -200,8 +217,13 @@ export default function POSPage() {
     });
   };
   /** Pagar: si los descuentos superan el tope sin autorización vigente, primero se pide. */
-  const startPayment = () => {
+  const startPayment = (serialsNow: Record<string, string[]> = serials) => {
     if (cart.lines.length === 0) return;
+    const pending = cart.lines.find((l) => l.variant.product?.requiresSerial && missingSerials(l.quantity, serialsNow[l.variantId]) > 0);
+    if (pending) {
+      setSerialTarget({ variantId: pending.variantId, thenPay: true });
+      return;
+    }
     const excess = discountCap == null ? 0 : cashierExcess(cart, discountCap);
     if (!approvalCovers(excess)) {
       setApprovalRequest({ summary: `Los descuentos de esta venta suman −${formatCurrency(cart.discountTotal)}`, excess, reason: discountReason, thenPay: true });
@@ -897,6 +919,7 @@ export default function POSPage() {
         wholesaleUnitPriceApplied: l.wholesaleUnitPriceApplied,
         discountAmount: l.discountAmount,
         subtotal: l.subtotal,
+        ...(serials[l.variantId]?.length ? { serialNumbers: serials[l.variantId].slice(0, Math.floor(l.quantity)) } : {}),
       }));
 
       const payments = draft.payments.map((p) => ({
@@ -1458,6 +1481,23 @@ export default function POSPage() {
                             Descuento −{formatCurrency(l.discountAmount - l.promoDiscount)} ({Math.round(((l.discountAmount - l.promoDiscount) / l.gross) * 1000) / 10}%)
                           </div>
                         )}
+                        {l.variant.product?.requiresSerial && (() => {
+                          const units = Math.floor(l.quantity);
+                          const missing = missingSerials(l.quantity, serials[l.variantId]);
+                          return (
+                            <button
+                              type="button"
+                              className={cn("mt-1 flex max-w-full items-center gap-1 rounded px-1.5 py-0.5 text-xs font-medium",
+                                missing ? "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200" : "text-muted-foreground hover:text-primary")}
+                              onClick={(e) => { e.stopPropagation(); setSerialTarget({ variantId: l.variantId }); }}
+                            >
+                              <ScanLine className="h-3 w-3 shrink-0" aria-hidden="true" />
+                              <span className="truncate">
+                                {missing ? `Falta N° de serie (${units - missing} de ${units})` : `N° serie: ${(serials[l.variantId] ?? []).slice(0, units).join(", ")}`}
+                              </span>
+                            </button>
+                          );
+                        })()}
                       </div>
 
                       <div className="flex flex-col items-end gap-2">
@@ -1543,7 +1583,7 @@ export default function POSPage() {
             </Button>
             <Button
               className="flex-1 h-14 text-lg pos-button-success"
-              onClick={startPayment}
+              onClick={() => startPayment()}
               disabled={cart.lines.length === 0}
             >
               Pagar
@@ -1577,6 +1617,29 @@ export default function POSPage() {
       </nav>
 
       {/* Diálogo de pago */}
+      {serialTarget && (() => {
+        const line = cart.lines.find((l) => l.variantId === serialTarget.variantId);
+        if (!line) return null;
+        const name = `${line.variant.product?.name ?? line.variant.name}${line.variant.name && line.variant.name !== "Única" && line.variant.name !== line.variant.product?.name ? ` · ${line.variant.name}` : ""}`;
+        return (
+          <SerialsDialog
+            open
+            productName={name}
+            quantity={line.quantity}
+            required={!!line.variant.product?.requiresSerial}
+            initial={serials[line.variantId] ?? []}
+            taken={Object.entries(serials).filter(([id]) => id !== line.variantId).flatMap(([, list]) => list)}
+            onCancel={() => setSerialTarget(null)}
+            onSave={(list) => {
+              const next = { ...serials, [line.variantId]: list };
+              setSerials(next);
+              const thenPay = serialTarget.thenPay;
+              setSerialTarget(null);
+              if (thenPay) startPayment(next);
+            }}
+          />
+        );
+      })()}
       <DiscountDialog
         open={discountTarget !== null}
         onOpenChange={(o) => { if (!o) setDiscountTarget(null); }}

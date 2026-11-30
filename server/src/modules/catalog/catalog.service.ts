@@ -16,8 +16,12 @@ function toProductDTO(product: {
   categoryId: string | null;
   isActive: boolean;
   allowedBranches: { branchId: string }[];
+  warrantyMonths?: number | null;
+  requiresSerial?: boolean;
 }) {
   return {
+    warrantyMonths: product.warrantyMonths ?? null,
+    requiresSerial: product.requiresSerial ?? false,
     id: product.id,
     name: product.name,
     description: product.description ?? undefined,
@@ -87,6 +91,8 @@ export class CatalogService {
     category: string;
     isActive: boolean;
     allowedBranchIds?: string[] | null;
+    warrantyMonths?: number | null;
+    requiresSerial?: boolean;
   }) {
     const product = await this.prisma.$transaction(async (tx) => {
       const created = await tx.product.create({
@@ -95,6 +101,8 @@ export class CatalogService {
           description: input.description ?? null,
           categoryId: input.category || null,
           isActive: input.isActive,
+          warrantyMonths: input.warrantyMonths ?? null,
+          requiresSerial: input.requiresSerial ?? false,
         },
       });
       if (input.allowedBranchIds && input.allowedBranchIds.length > 0) {
@@ -115,12 +123,16 @@ export class CatalogService {
       category: string;
       isActive: boolean;
       allowedBranchIds?: string[] | null;
+      warrantyMonths?: number | null;
+      requiresSerial?: boolean;
     }>,
   ) {
     const product = await this.prisma.$transaction(async (tx) => {
       await tx.product.update({
         where: { id },
         data: {
+          warrantyMonths: patch.warrantyMonths,
+          requiresSerial: patch.requiresSerial,
           name: patch.name,
           description: patch.description,
           categoryId: patch.category !== undefined ? patch.category || null : undefined,

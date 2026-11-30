@@ -13,6 +13,7 @@ const saleLineSchema = z.object({
   wholesaleUnitPriceApplied: z.number().finite().nonnegative().optional(),
   discountAmount: z.number().finite().int().nonnegative().optional(),
   subtotal: z.number().finite().nonnegative(),
+  serialNumbers: z.array(z.string().trim().min(1, "Número de serie vacío").max(64, "Número de serie muy largo")).max(500).optional(),
 });
 const paymentSchema = z.object({
   method: z.enum(["CASH", "CARD", "TRANSFER", "CHECK", "OTHER", "ACCOUNT"]),

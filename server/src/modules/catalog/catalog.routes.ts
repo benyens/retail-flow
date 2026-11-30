@@ -8,6 +8,10 @@ const productSchema = z.object({
   category: z.string(),
   isActive: z.boolean(),
   allowedBranchIds: z.array(z.string()).nullable().optional(),
+  /** Meses de garantía que se informan al vender (null = sin garantía). */
+  warrantyMonths: z.number().int("La garantía va en meses enteros").min(1).max(120).nullable().optional(),
+  /** Pedir un número de serie por unidad al vender. */
+  requiresSerial: z.boolean().optional(),
 });
 const productPatchSchema = productSchema.partial();
 const variantGroupSchema = z.object({ name: z.string().min(1), description: z.string().optional() });

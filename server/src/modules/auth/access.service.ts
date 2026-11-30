@@ -58,6 +58,16 @@ export class AccessService {
       const resource = await this.prisma.quote.findUnique({ where: { id }, select: { branchId: true } });
       if (!resource || !allowed(resource.branchId)) return false;
     }
+    if (route.startsWith('/api/v1/warranty-claims/:id')) {
+      const resource = await this.prisma.warrantyClaim.findUnique({ where: { id }, select: { branchId: true } });
+      if (!resource || !allowed(resource.branchId)) return false;
+    }
+    // Un reclamo desde una venta: la venta tiene que ser de un local del usuario.
+    if (body.salesLineId != null) {
+      if (typeof body.salesLineId !== 'string') return false;
+      const line = await this.prisma.salesLine.findUnique({ where: { id: body.salesLineId }, select: { salesDocument: { select: { branchId: true } } } });
+      if (!line || !allowed(line.salesDocument.branchId)) return false;
+    }
     if (route.startsWith('/api/v1/stock-lots/:id')) {
       const resource = await this.prisma.stockLot.findUnique({ where: { id } });
       if (!resource || !allowed(resource.branchId)) return false;

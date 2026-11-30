@@ -179,6 +179,10 @@ export interface Product {
   category: string;
   isActive: boolean;
   allowedBranchIds?: string[] | null;
+  /** Meses de garantía que se informan al vender (null = sin garantía). */
+  warrantyMonths?: number | null;
+  /** La caja pide un número de serie por unidad. */
+  requiresSerial?: boolean;
 } 
 
 export interface ProductCategory {
@@ -249,7 +253,13 @@ export interface Receipt {
   cashierName: string;
   customer: { name: string; rut: string } | null;
   document: SalesDocument;
-  lines: { name: string; sku: string; quantity: number; unitPrice: number; subtotal: number; priceSource: PriceSource; discountAmount?: number; promotionName?: string }[];
+  lines: {
+    name: string; sku: string; quantity: number; unitPrice: number; subtotal: number; priceSource: PriceSource; discountAmount?: number; promotionName?: string;
+    serialNumbers?: string[];
+    warrantyMonths?: number;
+    /** Último día cubierto por la garantía (AAAA-MM-DD, horario de Chile). */
+    warrantyUntil?: string;
+  }[];
   payments: Payment[];
   /** Total pagado en efectivo (para calcular vuelto si se ingresó más). */
   cashPaid: number;
@@ -459,6 +469,10 @@ export interface SalesLine {
   /** Descuento de la línea en pesos: subtotal = round(unitPrice × quantity) − discountAmount. */
   discountAmount?: number;
   subtotal: number;
+  /** Números de serie vendidos (obligatorios, uno por unidad, si el producto los pide). */
+  serialNumbers?: string[];
+  /** Meses de garantía del producto al vender. */
+  warrantyMonths?: number;
 }
 
 export interface Payment {
@@ -841,6 +855,88 @@ export interface ReorderReport {
   coverDays: number;
   generatedAt: string;
   groups: ReorderGroup[];
+}
+
+// ============ Garantías ============
+
+/** Algo vendido que se encontró por serie, folio o RUT (para ver la garantía o abrir un reclamo). */
+export interface WarrantySaleLine {
+  salesLineId: string;
+  salesDocumentId: string;
+  folio?: string;
+  docType: DocumentType;
+  documentStatus: string;
+  branchId: string;
+  branchName: string;
+  soldAt: string;
+  customerName?: string;
+  customerRut?: string;
+  customerPhone?: string;
+  variantId: string;
+  productName: string;
+  sku: string;
+  quantity: number;
+  serialNumbers: string[];
+  warrantyMonths?: number;
+  warrantyUntil?: string;
+  inWarranty: boolean;
+  daysLeft?: number;
+  /** Unidades devueltas con nota de crédito. */
+  returnedQuantity: number;
+  claims: { id: string; number: number; status: WarrantyClaimStatus }[];
+}
+
+export type WarrantyClaimStatus = 'RECEIVED' | 'IN_REPAIR' | 'READY' | 'DELIVERED' | 'CANCELLED';
+export type WarrantyResolution = 'REPAIRED' | 'REPLACED' | 'REFUNDED' | 'NO_FAULT' | 'REJECTED';
+
+export interface WarrantyClaim {
+  id: string;
+  number: number;
+  branchId: string;
+  branchName: string;
+  branchAddress?: string;
+  /** Para encabezar la orden impresa. */
+  companyName: string;
+  companyRut: string;
+  salesLineId?: string;
+  salesDocumentId?: string;
+  folio?: string;
+  docType?: DocumentType;
+  variantId?: string;
+  productName: string;
+  serialNumber?: string;
+  customerName: string;
+  customerPhone?: string;
+  customerRut?: string;
+  /** AAAA-MM-DD */
+  purchaseDate?: string;
+  warrantyUntil?: string;
+  /** Si estaba en garantía el día que se recibió. */
+  inWarranty: boolean;
+  problem: string;
+  accessories?: string;
+  status: WarrantyClaimStatus;
+  resolution?: WarrantyResolution;
+  resolutionNotes?: string;
+  createdAt: string;
+  createdByName: string;
+  updatedAt: string;
+  closedAt?: string;
+  events?: { id: string; status: WarrantyClaimStatus; note?: string; createdAt: string; createdByName: string }[];
+}
+
+export interface WarrantyClaimInput {
+  branchId: string;
+  salesLineId?: string | null;
+  variantId?: string | null;
+  productName?: string;
+  serialNumber?: string;
+  customerName?: string;
+  customerPhone?: string;
+  customerRut?: string;
+  purchaseDate?: string;
+  problem: string;
+  accessories?: string;
 }
 
 // ============ Productos sin movimiento ============

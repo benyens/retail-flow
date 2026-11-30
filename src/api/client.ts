@@ -238,6 +238,12 @@ export interface ApiClient {
 
   /** Ventas por hora y día de la semana, y desempeño por cajero/a (ADMIN/MANAGER). */
   getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns>;
+  /** Lo vendido por N° de serie, folio o RUT del cliente, con su garantía (locales del usuario). */
+  searchWarranties(q: string): Promise<import('@/types').WarrantySaleLine[]>;
+  getWarrantyClaims(filters: { branchId?: string; status?: 'open' | 'closed' | 'all'; search?: string }): Promise<import('@/types').WarrantyClaim[]>;
+  getWarrantyClaim(id: string): Promise<import('@/types').WarrantyClaim>;
+  createWarrantyClaim(input: import('@/types').WarrantyClaimInput): Promise<import('@/types').WarrantyClaim>;
+  updateWarrantyClaimStatus(id: string, input: { status: import('@/types').WarrantyClaimStatus; note?: string; resolution?: import('@/types').WarrantyResolution; resolutionNotes?: string }): Promise<import('@/types').WarrantyClaim>;
   /** Productos con stock que no se venden hace `days` días en el local (ADMIN/MANAGER). */
   getDeadStock(branchId: string, days: number): Promise<import('@/types').DeadStockReport>;
   /** Respaldo para Excel (solo ADMIN): maestros completos y movimientos del rango, de sus locales. */

@@ -4,6 +4,7 @@ import { useApp } from '@/state/AppContext';
 import { cn } from '@/lib/utils';
 import {
   DatabaseBackup,
+  ShieldCheck,
   PackageX,
   ShoppingCart,
   Receipt,
@@ -54,6 +55,7 @@ const posLinks = [
   { to: '/pos/movimientos', icon: ArrowLeftRight, label: 'Movimientos' },
   { to: '/pos/cerrar', icon: Clock, label: 'Cierre Caja' },
   { to: '/cotizaciones', icon: FileText, label: 'Cotizaciones' },
+  { to: '/garantias', icon: ShieldCheck, label: 'Garantías' },
 ];
 
 const adminLinks = [
