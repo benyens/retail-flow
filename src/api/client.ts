@@ -111,6 +111,10 @@ export interface ApiClient {
   /** Carga masiva desde planilla: crea o actualiza por SKU/código de barras (ADMIN/MANAGER). */
   importCatalog(input: import('@/types').CatalogImportInput): Promise<import('@/types').CatalogImportResult>;
   getVariantPrices(): Promise<VariantPrice[]>;
+  /** Cambia muchos precios de una lista a la vez (solo los que ya tienen precio). `from` es el precio que se vio: si cambió entretanto, se salta. */
+  bulkSetVariantPrices(priceListId: string, changes: { variantId: string; from: number; price: number }[]): Promise<{ updated: number; skipped: string[] }>;
+  /** Último proveedor al que se le compró cada producto (en las sucursales del usuario). */
+  getLastSuppliers(): Promise<{ variantId: string; supplierId: string; supplierName: string }[]>;
   setVariantPrice(variantId: string, priceListId: string, price: number): Promise<VariantPrice>;
   /** Quita el precio: el producto deja de verse y venderse en los locales con esa lista. */
   removeVariantPrice(variantId: string, priceListId: string): Promise<void>;

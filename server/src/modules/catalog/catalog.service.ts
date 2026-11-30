@@ -355,6 +355,33 @@ export class CatalogService {
     });
   }
 
+  /**
+   * Cambia muchos precios de una lista en un solo UPDATE. Solo toca precios que ya existen y
+   * que siguen valiendo `from` (lo que vio quien preparó el cambio): si alguien los cambió
+   * entretanto, se saltan y se informan.
+   */
+  async bulkSetPrices(priceListId: string, changes: { variantId: string; from: number; price: number }[], performedBy: string) {
+    return this.prisma.$transaction(async tx => {
+      const list = await tx.priceList.findUnique({ where: { id: priceListId } });
+      if (!list) throw new CatalogNotFoundError("La lista de precios no existe");
+      const real = changes.filter((c) => c.price !== c.from);
+      if (!real.length) return { updated: 0, skipped: [] as string[] };
+      const rows = await tx.$queryRaw<{ variantId: string }[]>`
+        UPDATE variant_prices vp SET price = c.new_price, "changedAt" = (now() AT TIME ZONE 'UTC')
+        FROM unnest(${real.map((c) => c.variantId)}::text[], ${real.map((c) => c.from)}::numeric[], ${real.map((c) => c.price)}::numeric[])
+          AS c(variant_id, old_price, new_price)
+        WHERE vp."variantId" = c.variant_id AND vp."priceListId" = ${priceListId} AND vp.price = c.old_price
+        RETURNING vp."variantId"`;
+      const done = new Set(rows.map((r) => r.variantId));
+      const skipped = real.filter((c) => !done.has(c.variantId)).map((c) => c.variantId);
+      await AuditService.log(tx, {
+        userId: performedBy, action: "BULK_SET_PRICE", entityType: "PriceList", entityId: priceListId,
+        afterData: { list: list.name, updated: done.size, skipped: skipped.length, changes: real.filter((c) => done.has(c.variantId)).map((c) => ({ variantId: c.variantId, from: c.from, to: c.price })) },
+      });
+      return { updated: done.size, skipped };
+    });
+  }
+
   async listWholesaleTiers() {
     const tiers = await this.prisma.wholesaleTier.findMany({ orderBy: { minQty: "asc" } });
     return tiers.map((t) => ({ id: t.id, variantGroupId: t.variantGroupId, priceListId: t.priceListId, minQty: t.minQty, unitPrice: Number(t.unitPrice) }));

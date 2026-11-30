@@ -171,6 +171,10 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   deleteProductCategory(id: string): Promise<void> { return del<void>(`/product-categories/${id}`); }
 
   getVariantPrices(): Promise<VariantPrice[]> { return get<VariantPrice[]>("/variant-prices"); }
+  bulkSetVariantPrices(priceListId: string, changes: { variantId: string; from: number; price: number }[]): Promise<{ updated: number; skipped: string[] }> {
+    return post("/variant-prices/bulk", { priceListId, changes });
+  }
+  getLastSuppliers(): Promise<{ variantId: string; supplierId: string; supplierName: string }[]> { return get("/purchases/last-suppliers"); }
   removeVariantPrice(variantId: string, priceListId: string): Promise<void> { return del<void>(`/variant-prices${qs({ variantId, priceListId })}`); }
   createPriceList(input: { name: string; copyFromId?: string }): Promise<import('@/types').PriceList> { return post("/price-lists", input); }
   renamePriceList(id: string, name: string): Promise<import('@/types').PriceList> { return patch(`/price-lists/${id}`, { name }); }

@@ -343,7 +343,35 @@ try {
   const sum3 = await req(mgrB.token, 'GET', `/cash-sessions/${sb3.id}/summary`);
   await req(mgrB.token, 'POST', `/cash-sessions/${sb3.id}/close`, { declaredCash: sum3.expectedCash });
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos).`);
+  // ---------------- Precios en bloque ----------------
+  const priceOfVariant = async (variantId: string) => app.prisma.salesVariantPrice.findUniqueOrThrow({ where: { variantId_priceListId: { variantId, priceListId: list.id } } });
+  const pArroz = await priceOfVariant(arroz.id), pX = await priceOfVariant(vx.id);
+  const bulkBody = { priceListId: list.id, changes: [
+    { variantId: arroz.id, from: Number(pArroz.price), price: Number(pArroz.price) + 100 },
+    { variantId: vx.id, from: Number(pX.price), price: Number(pX.price) },                           // igual: no cuenta
+  ] };
+  await req(cashier.token, 'POST', '/variant-prices/bulk', bulkBody, 403);
+  await req(admin.token, 'POST', '/variant-prices/bulk', { ...bulkBody, changes: [bulkBody.changes[0], bulkBody.changes[0]] }, 422);
+  await req(admin.token, 'POST', '/variant-prices/bulk', { ...bulkBody, changes: [{ ...bulkBody.changes[0], price: 10.5 }] }, 422);
+  await req(admin.token, 'POST', '/variant-prices/bulk', { ...bulkBody, priceListId: 'no-existe' }, 404);
+  const bulk1 = await req(mgrB.token, 'POST', '/variant-prices/bulk', bulkBody);
+  assert.deepEqual([bulk1.updated, bulk1.skipped], [1, []]); checks++;
+  const pArroz2 = await priceOfVariant(arroz.id), pX2 = await priceOfVariant(vx.id);
+  assert.equal(Number(pArroz2.price), Number(pArroz.price) + 100); checks++;
+  assert.equal(pArroz2.changedAt > pArroz.changedAt, true); assert.equal(pX2.changedAt.getTime(), pX.changedAt.getTime()); checks += 2;
+  // Con el precio viejo (alguien lo cambió entretanto) se salta.
+  const bulk2 = await req(admin.token, 'POST', '/variant-prices/bulk', { priceListId: list.id, changes: [{ variantId: arroz.id, from: Number(pArroz.price), price: 1 }] });
+  assert.deepEqual([bulk2.updated, bulk2.skipped], [0, [arroz.id]]); checks++;
+  assert.equal(Number((await priceOfVariant(arroz.id)).price), Number(pArroz.price) + 100); checks++;
+  const bulkAudit = await app.prisma.auditLog.findFirstOrThrow({ where: { action: 'BULK_SET_PRICE', entityId: list.id }, orderBy: { createdAt: 'desc' } });
+  assert.equal((bulkAudit.afterData as { skipped: number }).skipped, 1); checks++;
+  // Último proveedor de cada producto, solo de las compras de mis locales.
+  const lastB = await req(mgrB.token, 'GET', '/purchases/last-suppliers') as { variantId: string; supplierName: string }[];
+  assert.equal(lastB.find((r) => r.variantId === vx.id)?.supplierName, `${run} Distribuidora`); checks++;
+  assert.equal(lastB.some((r) => r.variantId === arroz.id), false); checks++;                     // arroz se compró en A
+  await req(cashier.token, 'GET', '/purchases/last-suppliers', undefined, 403);
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

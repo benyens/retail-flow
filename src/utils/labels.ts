@@ -15,6 +15,18 @@ export type LabelJob = { layout: LabelLayout; showBarcode: boolean; labels: Prin
 export const LABEL_JOB_KEY = "labels_print_job";
 export const LABEL_QUEUE_KEY = "labels_queue";
 
+/** Suma productos a la lista de etiquetas por imprimir (los que ya estaban no se repiten). */
+export function addToLabelQueue(variantIds: string[]) {
+  try {
+    const raw = JSON.parse(localStorage.getItem(LABEL_QUEUE_KEY) ?? "[]");
+    const queue: { variantId: string; copies: number }[] = Array.isArray(raw) ? raw : [];
+    const have = new Set(queue.map((i) => i.variantId));
+    for (const id of variantIds) if (!have.has(id)) queue.push({ variantId: id, copies: 1 });
+    localStorage.setItem(LABEL_QUEUE_KEY, JSON.stringify(queue));
+    return true;
+  } catch { return false; }
+}
+
 export function saveJob(job: LabelJob) {
   try { localStorage.setItem(LABEL_JOB_KEY, JSON.stringify(job)); return true; } catch { return false; }
 }

@@ -665,6 +665,12 @@ export class MockApiClient implements ApiClient {
   }
 
   // ============ Pricing ============
+  async bulkSetVariantPrices(priceListId: string, changes: { variantId: string; from: number; price: number }[]): Promise<{ updated: number; skipped: string[] }> {
+    let updated = 0;
+    for (const c of changes) { if (c.price !== c.from) { await this.setVariantPrice(c.variantId, priceListId, c.price); updated++; } }
+    return { updated, skipped: [] };
+  }
+  async getLastSuppliers(): Promise<{ variantId: string; supplierId: string; supplierName: string }[]> { await delay(50); return []; }
   async getVariantPrices(): Promise<VariantPrice[]> {
     await delay(200);
     return mockState.variantPrices;

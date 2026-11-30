@@ -122,6 +122,9 @@ export async function purchasesRoutes(fastify: FastifyInstance) {
     const { id } = request.params as { id: string };
     try { return reply.status(200).send(await service.sendPurchaseInvoiceToSII(id, request.user.sub)); } catch (err) { return handleError(err, reply, request); }
   });
+  // Último proveedor de cada producto (para filtrar por proveedor al cambiar precios).
+  fastify.get("/api/v1/purchases/last-suppliers", { preHandler: ro }, async (request) => service.lastSuppliers(request.user.branchIds));
+
   fastify.get("/api/v1/purchases/:id/lines", { preHandler: ro }, async (request) => {
     const { id } = request.params as { id: string };
     return service.getPurchaseLines(id);

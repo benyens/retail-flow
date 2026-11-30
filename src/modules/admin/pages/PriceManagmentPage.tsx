@@ -2,6 +2,7 @@ import { branchPriceListId } from "@/utils/prices";
 import { useUnsavedChanges } from "@/hooks/use-unsaved-changes";
 // src/modules/admin/pages/PriceManagementPage.tsx
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { apiClient } from "@/api";
 import { useApp } from "@/state/AppContext";
 import {
@@ -293,8 +294,9 @@ export default function PriceManagementPage() {
   return (
     <div className="p-4 md:p-6 space-y-6">
       <Card>
-        <CardHeader>
+        <CardHeader className="flex-row flex-wrap items-center justify-between gap-3 space-y-0">
           <CardTitle>Gestión de precios</CardTitle>
+          <Button asChild variant="outline"><Link to="/admin/precios/actualizar">Subir o bajar precios en bloque</Link></Button>
         </CardHeader>
         <CardContent className="space-y-4">
           <p className="text-xs text-muted-foreground">

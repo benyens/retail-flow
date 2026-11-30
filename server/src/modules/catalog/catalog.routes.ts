@@ -133,6 +133,20 @@ export async function catalogRoutes(fastify: FastifyInstance) {
     return reply.status(200).send(await service.setVariantPrice(variantId, priceListId, price, request.user.sub));
   });
 
+  // Actualización masiva: precios explícitos (la vista previa se calcula en el cliente) con el precio que se vio.
+  fastify.post("/api/v1/variant-prices/bulk", { preHandler: rw }, async (request, reply) => {
+    const parsed = z.object({
+      priceListId: z.string().min(1),
+      changes: z.array(z.object({
+        variantId: z.string().min(1),
+        from: z.number().finite().nonnegative(),
+        price: z.number().int("Los precios van en pesos enteros").positive().max(100_000_000),
+      })).min(1).max(3000),
+    }).refine((b) => new Set(b.changes.map((c) => c.variantId)).size === b.changes.length, "Hay productos repetidos").safeParse(request.body);
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
+    try { return await service.bulkSetPrices(parsed.data.priceListId, parsed.data.changes, request.user.sub); } catch (err) { return handleError(err, reply, request); }
+  });
+
   fastify.get("/api/v1/wholesale-tiers", { preHandler: ro }, async () => service.listWholesaleTiers());
   fastify.post("/api/v1/wholesale-tiers", { preHandler: rw }, async (request, reply) => {
     const parsed = wholesaleTierSchema.safeParse(request.body);

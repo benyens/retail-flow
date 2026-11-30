@@ -137,6 +137,17 @@ export class PurchaseService {
     });
   }
 
+  /** Último proveedor al que se le compró cada producto en estas sucursales. */
+  async lastSuppliers(branchIds: string[]) {
+    return this.prisma.$queryRaw<{ variantId: string; supplierId: string; supplierName: string }[]>`
+      SELECT DISTINCT ON (l."variantId") l."variantId" AS "variantId", i."supplierId" AS "supplierId", s.name AS "supplierName"
+      FROM purchase_lines l
+      JOIN purchase_invoices i ON i.id = l."purchaseInvoiceId"
+      JOIN suppliers s ON s.id = i."supplierId"
+      WHERE i."branchId" = ANY(${branchIds}::text[])
+      ORDER BY l."variantId", i."invoiceDate" DESC, i."createdAt" DESC`;
+  }
+
   async updatePurchaseInvoice(id: string, patch: Record<string, unknown>, performedBy: string) {
     return this.prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM purchase_invoices WHERE id = ${id} FOR UPDATE`;

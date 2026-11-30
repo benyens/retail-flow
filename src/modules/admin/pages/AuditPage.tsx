@@ -16,7 +16,7 @@ const ACTIONS: Record<string, string> = {
   CREATE_EXPENSE: 'Gasto registrado', DELETE_EXPENSE: 'Gasto eliminado',
   CREATE_STOCK_LOT: 'Vencimiento anotado', WRITE_OFF_STOCK_LOT: 'Baja de lote (merma)', UPDATE_STOCK_LOT: 'Lote ajustado', CLOSE_STOCK_LOT: 'Aviso de vencimiento quitado',
   OPEN_CASH: 'Apertura de caja', CLOSE_CASH: 'Cierre de caja', CASH_MOVEMENT: 'Movimiento de caja',
-  ADJUST_STOCK: 'Ajuste de stock', SET_MIN_STOCK: 'Stock mínimo', SET_PRICE: 'Cambio de precio', REMOVE_PRICE: 'Precio quitado de una lista',
+  ADJUST_STOCK: 'Ajuste de stock', SET_MIN_STOCK: 'Stock mínimo', SET_PRICE: 'Cambio de precio', BULK_SET_PRICE: 'Cambio de precios en bloque', REMOVE_PRICE: 'Precio quitado de una lista',
   CREATE_STOCK_TRANSFER: 'Traslado enviado', RECEIVE_STOCK_TRANSFER: 'Traslado recibido', CANCEL_STOCK_TRANSFER: 'Traslado anulado',
   CREATE_STOCK_COUNT: 'Conteo de inventario iniciado', APPLY_STOCK_COUNT: 'Conteo de inventario aplicado', CANCEL_STOCK_COUNT: 'Conteo de inventario anulado',
   CREATE_PRICE_LIST: 'Lista de precios creada', UPDATE_PRICE_LIST: 'Lista de precios editada',
