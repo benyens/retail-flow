@@ -67,7 +67,13 @@ export interface CashSession {
   difference?: number;
   status: CashSessionStatus;
   closingNotes?: string;
+  /** Conteo por denominación al abrir y cerrar ({"20000": 2, "500": 3}); vacío si se escribió el total. */
+  openingCount?: CashCount;
+  closingCount?: CashCount;
 }
+
+/** Cantidad de billetes o monedas por denominación en pesos ("20000", "500"…). */
+export type CashCount = Record<string, number>;
 
 /** Sesión abierta con quién la abrió y lo vendido (ventas − notas de crédito). */
 export interface OpenCashSession extends CashSession {
@@ -630,6 +636,11 @@ export interface CashSessionSummary {
   totalAccountSales?: number;
   movements: CashMovement[];
   expectedCash: number;
+  totalTransactions?: number;
+  registerName?: string;
+  branchName?: string;
+  /** Quién abrió la sesión. */
+  userName?: string;
 }
 
 // ============ Traslados entre sucursales ============

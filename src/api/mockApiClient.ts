@@ -268,6 +268,7 @@ export class MockApiClient implements ApiClient {
     return session;
   }
 
+  async getClosedCashSessions(_filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').OpenCashSession[]> { await delay(100); return []; }
   async closeCashSession(sessionId: string, declaredCash: number, notes?: string): Promise<CashSession> {
     await delay(300);
     

@@ -31,6 +31,8 @@ import {
   Tag,
 } from "lucide-react";
 import { formatCurrency, formatDateTime } from "@/utils/format";
+import CashCounter from "@/components/CashCounter";
+import { type CountDraft, countTotal, draftToCount } from "@/utils/cash";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
 
@@ -112,6 +114,9 @@ export default function POSPage() {
   const navigate = useNavigate();
 
   const [initialFund, setInitialFund] = useState("50000");
+  // Fondo inicial contado por billetes (opcional): se guarda el detalle con la sesión.
+  const [countingFund, setCountingFund] = useState(false);
+  const [fundDraft, setFundDraft] = useState<CountDraft>({});
   const [isOpening, setIsOpening] = useState(false);
 
   const searchInputRef = useRef<HTMLInputElement | null>(null);
@@ -256,10 +261,10 @@ export default function POSPage() {
     if (!selectedCashRegister) return;
     setIsOpening(true);
     try {
-      const session = await apiClient.openCashSession(
-        selectedCashRegister.id,
-        parseInt(initialFund) || 0
-      );
+      const fundCount = draftToCount(fundDraft);
+      const session = countingFund
+        ? await apiClient.openCashSession(selectedCashRegister.id, countTotal(fundCount), fundCount)
+        : await apiClient.openCashSession(selectedCashRegister.id, parseInt(initialFund) || 0);
       setCurrentSession(session);
       toast.success("Caja abierta exitosamente");
     } catch (error) {
@@ -916,7 +921,7 @@ export default function POSPage() {
   if (!currentSession) {
     return (
       <div className="min-h-full flex items-center justify-center p-4">
-        <Card className="w-full max-w-md animate-scale-in">
+        <Card className={cn("w-full animate-scale-in", countingFund ? "max-w-2xl" : "max-w-md")}>
           <CardHeader className="text-center">
             <div className="mx-auto w-16 h-16 bg-warning/10 rounded-full flex items-center justify-center mb-4">
               <AlertCircle className="w-8 h-8 text-warning" aria-hidden="true" />
@@ -932,18 +937,27 @@ export default function POSPage() {
                 <DollarSign className="w-4 h-4" />
                 Fondo Inicial
               </label>
-              <Input
-                type="number"
-                inputMode="numeric"
-                aria-label="Fondo inicial"
-                value={initialFund}
-                onChange={(e) => setInitialFund(e.target.value)}
-                className="h-12 text-lg font-mono"
-                placeholder="0"
-              />
-              <p className="text-sm text-muted-foreground">
-                {formatCurrency(parseInt(initialFund) || 0)}
-              </p>
+              {countingFund ? (
+                <CashCounter value={fundDraft} onChange={setFundDraft} />
+              ) : (
+                <>
+                  <Input
+                    type="number"
+                    inputMode="numeric"
+                    aria-label="Fondo inicial"
+                    value={initialFund}
+                    onChange={(e) => setInitialFund(e.target.value)}
+                    className="h-12 text-lg font-mono"
+                    placeholder="0"
+                  />
+                  <p className="text-sm text-muted-foreground">
+                    {formatCurrency(parseInt(initialFund) || 0)}
+                  </p>
+                </>
+              )}
+              <Button type="button" variant="link" className="h-auto p-0 text-sm" onClick={() => setCountingFund((c) => !c)}>
+                {countingFund ? "Escribir el total" : "Contar billetes y monedas"}
+              </Button>
             </div>
             <Button
               onClick={handleOpenSession}

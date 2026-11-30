@@ -62,8 +62,11 @@ export interface ApiClient {
   updateCashRegister(id: string, patch: Partial<{ name: string; code: string; isActive: boolean }>): Promise<CashRegister>;
   
   // Cash Sessions
-  openCashSession(cashRegisterId: string, initialFund: number): Promise<CashSession>;
-  closeCashSession(sessionId: string, declaredCash: number, notes?: string): Promise<CashSession>;
+  /** `count`: conteo de billetes y monedas (opcional); tiene que sumar el monto. */
+  openCashSession(cashRegisterId: string, initialFund: number, count?: import('@/types').CashCount): Promise<CashSession>;
+  closeCashSession(sessionId: string, declaredCash: number, notes?: string, count?: import('@/types').CashCount): Promise<CashSession>;
+  /** Cierres de caja entre dos días (ADMIN/MANAGER); sin branchId, de todas las sucursales del usuario. */
+  getClosedCashSessions(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').OpenCashSession[]>;
   getCurrentSession(cashRegisterId: string): Promise<CashSession | null>;
   /** Cajas abiertas de la sucursal, con quién las abrió. */
   getOpenSessions(branchId: string): Promise<import('@/types').OpenCashSession[]>;

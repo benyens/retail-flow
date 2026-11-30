@@ -287,6 +287,9 @@ model CashSession {
   difference     Decimal?          @db.Decimal(12, 2)
   status         CashSessionStatus @default(OPEN)
   closingNotes   String?
+  /// Conteo por denominación al abrir y al cerrar ({"20000": 2, "500": 3}); null si se escribió el total.
+  openingCount   Json?
+  closingCount   Json?
 
   cashRegister   CashRegister    @relation(fields: [cashRegisterId], references: [id])
   salesDocuments SalesDocument[]

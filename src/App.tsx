@@ -25,6 +25,8 @@ const ReportsPage = lazy(() => import("@/modules/admin/pages/ReportsPage"));
 const StockPage = lazy(() => import("@/modules/admin/pages/StockPage"));
 const EmployeesPage = lazy(() => import("@/modules/admin/pages/EmployeesPage"));
 const ReceiptPage = lazy(() => import("@/pages/ReceiptPage"));
+const CashClosePrintPage = lazy(() => import("@/pages/CashClosePrintPage"));
+const CashClosingsPage = lazy(() => import("@/modules/admin/pages/CashClosingsPage"));
 const DashboardPage = lazy(() => import("@/modules/admin/pages/DashboardPage"));
 const OrganizationPage = lazy(() => import("@/modules/admin/pages/OrganizationPage"));
 const UsersPage = lazy(() => import("@/modules/admin/pages/UsersPage"));
@@ -82,6 +84,14 @@ function AppRoutes() {
         </ProtectedRoute>
       } />
 
+      <Route path="/cierre/:id" element={
+        <ProtectedRoute>
+          <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
+            <CashClosePrintPage />
+          </Suspense>
+        </ProtectedRoute>
+      } />
+
       <Route path="/etiquetas/imprimir" element={
         <ProtectedRoute>
           <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
@@ -129,6 +139,7 @@ function AppRoutes() {
         <Route path="admin/reports" element={<ReportsPage />} />
         <Route path="admin/ganancia" element={<ProfitPage />} />
         <Route path="admin/gastos" element={<ExpensesPage />} />
+        <Route path="admin/cierres" element={<CashClosingsPage />} />
         </Route>
         <Route element={<AdminRoute onlyAdmin />}>
           <Route path="admin/audit" element={<AuditPage />} />

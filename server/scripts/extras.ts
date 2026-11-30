@@ -371,7 +371,38 @@ try {
   assert.equal(lastB.some((r) => r.variantId === arroz.id), false); checks++;                     // arroz se compró en A
   await req(cashier.token, 'GET', '/purchases/last-suppliers', undefined, 403);
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque).`);
+  // ---------------- Conteo de billetes y cierres ----------------
+  await req(mgrB.token, 'POST', '/purchases', { branchId: B.id, supplierId: supplier.id, invoiceNumber: `${run}-C1`, invoiceDate: chileToday, lines: [{ variantId: vx.id, quantity: 5, unitCost: 450 }] }, 201);
+  const badOpen = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 30000, count: { '20000': 1, '5000': 1 } }, 422);
+  assert.match(badOpen.message, /suma \$25\.000 y el monto es \$30\.000/); checks++;
+  await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 30000, count: { '3000': 10 } }, 422);   // no existe
+  const sc = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 30000, count: { '20000': 1, '5000': 1, '1000': 5, '500': 0 } }, 201);
+  assert.deepEqual(sc.openingCount, { '20000': 1, '5000': 1, '1000': 5 }); checks++;
+  await req(mgrB.token, 'POST', '/sales', { branchId: B.id, sessionId: sc.id, customerId: null, docType: 'BOLETA',
+    lines: [{ variantId: vx.id, variantGroupId: vx.variantGroupId, quantity: 1, unitPrice: 1000, priceSource: 'NORMAL', discountAmount: 0, subtotal: 1000 }],
+    payments: [{ method: 'CASH', amount: 1000 }] }, 201);
+  const closeCount = { '20000': 1, '10000': 1, '500': 1, '100': 4 };                                       // $30.900: faltan $100
+  await req(mgrB.token, 'POST', `/cash-sessions/${sc.id}/close`, { declaredCash: 31000, count: closeCount }, 422);
+  const closedS = await req(mgrB.token, 'POST', `/cash-sessions/${sc.id}/close`, { declaredCash: 30900, count: closeCount, notes: 'Faltan 100' });
+  assert.deepEqual([closedS.difference, closedS.closingCount], [-100, closeCount]); checks++;
+  const hist = await req(mgrB.token, 'GET', `/cash-sessions?branchId=${B.id}&from=${chileToday}&to=${chileToday}`) as { id: string; difference: number; salesNet: number; salesCount: number; userName: string; registerName: string; closingNotes?: string }[];
+  const histRow = hist.find((h) => h.id === sc.id);
+  assert.deepEqual([histRow?.difference, histRow?.salesNet, histRow?.salesCount, histRow?.registerName, histRow?.closingNotes], [-100, 1000, 1, regB.name, 'Faltan 100']); checks++;
+  assert.equal(!!histRow?.userName, true); checks++;
+  assert.equal(hist.some((h) => h.id === sb3.id), true); checks++;                                        // los otros cierres de hoy
+  const tomorrow = new Date(Date.parse(`${chileToday}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+  assert.equal((await req(mgrB.token, 'GET', `/cash-sessions?branchId=${B.id}&from=${tomorrow}&to=${tomorrow}`)).length, 0); checks++;
+  await req(cashier.token, 'GET', `/cash-sessions?branchId=${A.id}&from=${chileToday}&to=${chileToday}`, undefined, 403);
+  await req(mgrB.token, 'GET', `/cash-sessions?branchId=${A.id}&from=${chileToday}&to=${chileToday}`, undefined, 403);
+  await req(mgrB.token, 'GET', `/cash-sessions?branchId=${B.id}&from=${tomorrow}&to=${chileToday}`, undefined, 422);
+  const closedSum = await req(mgrB.token, 'GET', `/cash-sessions/${sc.id}/summary`);
+  assert.deepEqual([closedSum.registerName, closedSum.branchName, closedSum.session.openingCount], [regB.name, B.name, { '20000': 1, '5000': 1, '1000': 5 }]); checks++;
+  // Sin conteo sigue funcionando como antes.
+  const plain = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 0 }, 201);
+  assert.equal(plain.openingCount, undefined); checks++;
+  await req(mgrB.token, 'POST', `/cash-sessions/${plain.id}/close`, { declaredCash: 0 });
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

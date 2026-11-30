@@ -1,9 +1,19 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
-import { CashService, CashConflictError } from "./cash.service.js";
+import { CashService, CashConflictError, DENOMINATIONS, countTotal } from "./cash.service.js";
 
-const openSessionSchema = z.object({ cashRegisterId: z.string().min(1), initialFund: z.number().finite().nonnegative() });
-const closeSessionSchema = z.object({ declaredCash: z.number().finite().nonnegative(), notes: z.string().optional() });
+const pesos = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
+/** Conteo por denominación (opcional); si viene, tiene que sumar exactamente el monto. */
+const cashCount = z.record(z.enum(DENOMINATIONS), z.number().int().min(0).max(100_000)).optional();
+const matchesCount = (amount: number, count?: Partial<Record<string, number>>) => !count || countTotal(count) === amount;
+const countMessage = (amount: number, count?: Partial<Record<string, number>>) => ({
+  message: `El conteo de billetes suma ${pesos(count ? countTotal(count) : 0)} y el monto es ${pesos(amount)}`,
+});
+const openSessionSchema = z.object({ cashRegisterId: z.string().min(1), initialFund: z.number().finite().nonnegative(), count: cashCount })
+  .refine((b) => matchesCount(b.initialFund, b.count), (b) => countMessage(b.initialFund, b.count));
+const closeSessionSchema = z.object({ declaredCash: z.number().finite().nonnegative(), notes: z.string().max(500).optional(), count: cashCount })
+  .refine((b) => matchesCount(b.declaredCash, b.count), (b) => countMessage(b.declaredCash, b.count));
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD)");
 const createMovementSchema = z.object({
   type: z.enum(["IN", "OUT"]),
   concept: z.enum(["WITHDRAW_TO_SAFE", "PETTY_CASH_EXPENSE", "ADVANCE_EMPLOYEE", "BONUS_AGUINALDO", "REFUND_CUSTOMER", "OTHER"]),
@@ -24,9 +34,9 @@ export async function cashRoutes(fastify: FastifyInstance) {
 
   fastify.post("/api/v1/cash-sessions", { preHandler: ro }, async (request, reply) => {
     const parsed = openSessionSchema.safeParse(request.body);
-    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", issues: parsed.error.flatten() });
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
     try {
-      const session = await service.openSession(parsed.data.cashRegisterId, request.user.sub, parsed.data.initialFund);
+      const session = await service.openSession(parsed.data.cashRegisterId, request.user.sub, parsed.data.initialFund, parsed.data.count);
       return reply.status(201).send(session);
     } catch (err) { return handleError(err, reply, request); }
   });
@@ -35,6 +45,14 @@ export async function cashRoutes(fastify: FastifyInstance) {
     const { branchId } = request.query as { branchId?: string };
     if (!branchId) return reply.status(422).send({ error: "VALIDATION_ERROR", message: "branchId es requerido" });
     return service.listOpenSessions(branchId);
+  });
+
+  // Historial de cierres (ADMIN/MANAGER): por local o de todos los del usuario.
+  fastify.get("/api/v1/cash-sessions", { preHandler: [fastify.authenticate, fastify.authorize(["ADMIN", "MANAGER"])] }, async (request, reply) => {
+    const parsed = z.object({ branchId: z.string().min(1).optional(), from: day, to: day }).refine((q) => q.from <= q.to, "Rango inválido").safeParse(request.query);
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message });
+    const { branchId, from, to } = parsed.data;
+    return service.listClosedSessions(branchId ? [branchId] : request.user.branchIds, from, to);
   });
 
   fastify.get("/api/v1/cash-sessions/current", { preHandler: ro }, async (request, reply) => {
@@ -46,9 +64,9 @@ export async function cashRoutes(fastify: FastifyInstance) {
   fastify.post("/api/v1/cash-sessions/:id/close", { preHandler: ro }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const parsed = closeSessionSchema.safeParse(request.body);
-    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", issues: parsed.error.flatten() });
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
     try {
-      const session = await service.closeSession(id, parsed.data.declaredCash, parsed.data.notes, request.user.sub);
+      const session = await service.closeSession(id, parsed.data.declaredCash, parsed.data.notes, request.user.sub, parsed.data.count);
       return reply.status(200).send(session);
     } catch (err) { return handleError(err, reply, request); }
   });

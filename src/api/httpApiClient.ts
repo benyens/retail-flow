@@ -137,10 +137,17 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   createCashRegister(branchId: string, input: { name: string; code: string }): Promise<CashRegister> { return post(`/organization/branches/${branchId}/registers`, input); }
   updateCashRegister(id: string, p: Partial<{ name: string; code: string; isActive: boolean }>): Promise<CashRegister> { return patch(`/organization/registers/${id}`, p); }
 
-  openCashSession(cashRegisterId: string, initialFund: number): Promise<CashSession> { return post<CashSession>("/cash-sessions", { cashRegisterId, initialFund }); }
+  openCashSession(cashRegisterId: string, initialFund: number, count?: import("@/types").CashCount): Promise<CashSession> {
+    return post<CashSession>("/cash-sessions", { cashRegisterId, initialFund, ...(count ? { count } : {}) });
+  }
+  getClosedCashSessions(filters: { branchId?: string; from: string; to: string }): Promise<import("@/types").OpenCashSession[]> {
+    return get(`/cash-sessions${qs({ branchId: filters.branchId, from: filters.from, to: filters.to })}`);
+  }
   getOpenSessions(branchId: string): Promise<import('@/types').OpenCashSession[]> { return get(`/cash-sessions/open${qs({ branchId })}`); }
   getCurrentSession(cashRegisterId: string): Promise<CashSession | null> { return get<CashSession | null>(`/cash-sessions/current${qs({ cashRegisterId })}`); }
-  closeCashSession(sessionId: string, declaredCash: number, notes?: string): Promise<CashSession> { return post<CashSession>(`/cash-sessions/${sessionId}/close`, { declaredCash, notes }); }
+  closeCashSession(sessionId: string, declaredCash: number, notes?: string, count?: import("@/types").CashCount): Promise<CashSession> {
+    return post<CashSession>(`/cash-sessions/${sessionId}/close`, { declaredCash, notes, ...(count ? { count } : {}) });
+  }
   getSessionSummary(sessionId: string): Promise<CashSessionSummary> { return get<CashSessionSummary>(`/cash-sessions/${sessionId}/summary`); }
 
   createCashMovement(sessionId: string, type: CashMovementType, concept: CashMovementConcept, amount: number, reason: string, employeeId?: string): Promise<CashMovement> {

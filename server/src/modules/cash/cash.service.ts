@@ -1,10 +1,18 @@
 import { AuditService } from "../reports/audit.service.js";
-import type { PrismaClient } from "@prisma/client";
+import { chileDayStart } from "../reports/report.service.js";
+import type { Prisma, PrismaClient } from "@prisma/client";
+
+/** Billetes y monedas chilenos en circulación (el efectivo se redondea a $10). */
+export const DENOMINATIONS = ["20000", "10000", "5000", "2000", "1000", "500", "100", "50", "10"] as const;
+export type CashCount = Partial<Record<(typeof DENOMINATIONS)[number], number>>;
+export const countTotal = (count: CashCount) => Object.entries(count).reduce((sum, [d, n]) => sum + Number(d) * (n ?? 0), 0);
+/** Solo las denominaciones con cantidad; null si no se contó. */
+const storedCount = (count?: CashCount) => (count ? (Object.fromEntries(Object.entries(count).filter(([, n]) => (n ?? 0) > 0)) as Prisma.InputJsonObject) : undefined);
 
 function toCashSessionDTO(s: {
   id: string; cashRegisterId: string; userId: string; openedAt: Date; closedAt: Date | null;
   initialFund: unknown; expectedCash: unknown; declaredCash: unknown; difference: unknown;
-  status: string; closingNotes: string | null;
+  status: string; closingNotes: string | null; openingCount?: unknown; closingCount?: unknown;
 }) {
   return {
     id: s.id, cashRegisterId: s.cashRegisterId, userId: s.userId,
@@ -13,6 +21,8 @@ function toCashSessionDTO(s: {
     declaredCash: s.declaredCash != null ? Number(s.declaredCash) : undefined,
     difference: s.difference != null ? Number(s.difference) : undefined,
     status: s.status, closingNotes: s.closingNotes ?? undefined,
+    openingCount: (s.openingCount as Record<string, number> | null) ?? undefined,
+    closingCount: (s.closingCount as Record<string, number> | null) ?? undefined,
   };
 }
 
@@ -37,7 +47,7 @@ export class CashConflictError extends Error {
 export class CashService {
   constructor(private readonly prisma: PrismaClient) {}
 
-  async openSession(cashRegisterId: string, userId: string, initialFund: number) {
+  async openSession(cashRegisterId: string, userId: string, initialFund: number, count?: CashCount) {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
@@ -48,7 +58,7 @@ export class CashService {
             throw new CashConflictError(`Esta caja ya está abierta por ${owner?.name ?? "otra persona"} desde el ${since}. Elige otra caja o pide que la cierre esa persona o un encargado.`);
           }
           const session = await tx.cashSession.create({
-            data: { cashRegisterId, userId, initialFund, expectedCash: initialFund, status: "OPEN" },
+            data: { cashRegisterId, userId, initialFund, expectedCash: initialFund, status: "OPEN", openingCount: storedCount(count) },
           });
           await AuditService.log(tx, { userId, action: "OPEN_CASH", entityType: "CashSession", entityId: session.id, afterData: toCashSessionDTO(session) });
           return toCashSessionDTO(session);
@@ -71,6 +81,21 @@ export class CashService {
       include: { cashRegister: { select: { name: true, branchId: true, branch: { select: { name: true } } } } },
       orderBy: { openedAt: "asc" },
     });
+    return this.withNamesAndTotals(sessions);
+  }
+
+  /** Cierres de caja entre dos días (AAAA-MM-DD, por hora de cierre en Chile), del más nuevo al más antiguo. */
+  async listClosedSessions(branchIds: string[], from: string, to: string) {
+    const dayAfter = new Date(Date.parse(`${to}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+    const sessions = await this.prisma.cashSession.findMany({
+      where: { status: "CLOSED", cashRegister: { branchId: { in: branchIds } }, closedAt: { gte: chileDayStart(from), lt: chileDayStart(dayAfter) } },
+      include: { cashRegister: { select: { name: true, branchId: true, branch: { select: { name: true } } } } },
+      orderBy: { closedAt: "desc" }, take: 500,
+    });
+    return this.withNamesAndTotals(sessions);
+  }
+
+  private async withNamesAndTotals<T extends Parameters<typeof toCashSessionDTO>[0] & { cashRegister: { name: string; branchId: string; branch: { name: string } } }>(sessions: T[]) {
     const users = await this.prisma.user.findMany({ where: { id: { in: sessions.map(s => s.userId) } }, select: { id: true, name: true } });
     const userName = new Map(users.map(u => [u.id, u.name]));
     const totals = await this.prisma.salesDocument.groupBy({
@@ -95,7 +120,7 @@ export class CashService {
     return session ? toCashSessionDTO(session) : null;
   }
 
-  async closeSession(sessionId: string, declaredCash: number, notes: string | undefined, performedBy: string) {
+  async closeSession(sessionId: string, declaredCash: number, notes: string | undefined, performedBy: string, count?: CashCount) {
     return this.prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM cash_sessions WHERE id = ${sessionId} FOR UPDATE`;
     const session = await tx.cashSession.findUniqueOrThrow({ where: { id: sessionId } });
@@ -103,7 +128,7 @@ export class CashService {
     const difference = Math.round(declaredCash - Number(session.expectedCash));
     const updated = await tx.cashSession.update({
       where: { id: sessionId },
-      data: { status: "CLOSED", closedAt: new Date(), declaredCash, difference, closingNotes: notes },
+      data: { status: "CLOSED", closedAt: new Date(), declaredCash, difference, closingNotes: notes, closingCount: storedCount(count) },
     });
     await AuditService.log(tx, { userId: performedBy, action: "CLOSE_CASH", entityType: "CashSession", entityId: sessionId, beforeData: toCashSessionDTO(session), afterData: toCashSessionDTO(updated) });
     return toCashSessionDTO(updated);
@@ -111,7 +136,10 @@ export class CashService {
   }
 
   async getSessionSummary(sessionId: string) {
-    const session = await this.prisma.cashSession.findUniqueOrThrow({ where: { id: sessionId } });
+    const session = await this.prisma.cashSession.findUniqueOrThrow({
+      where: { id: sessionId }, include: { cashRegister: { select: { name: true, branch: { select: { name: true } } } } },
+    });
+    const owner = await this.prisma.user.findUnique({ where: { id: session.userId }, select: { name: true } });
     const documents = await this.prisma.salesDocument.findMany({
       where: { cashSessionId: sessionId, status: "ISSUED" },
       include: { payments: true },
@@ -133,6 +161,7 @@ export class CashService {
 
     return {
       session: toCashSessionDTO(session), totalSales, totalTransactions: documents.length, byPaymentMethod, byDocType,
+      registerName: session.cashRegister.name, branchName: session.cashRegister.branch.name, userName: owner?.name ?? "",
       totalCashSales: byPaymentMethod.CASH ?? 0, totalCardSales: byPaymentMethod.CARD ?? 0,
       totalTransferSales: byPaymentMethod.TRANSFER ?? 0,
       totalOtherSales: (byPaymentMethod.CHECK ?? 0) + (byPaymentMethod.OTHER ?? 0),
