@@ -596,7 +596,60 @@ try {
     await req(admin.token, 'GET', `/backup?from=${chileToday}&to=${chileToday}`, undefined, 429);       // 4.ª: límite
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo).`);
+  // ---------------- Productos sin movimiento ----------------
+  {
+    const D = (n: number) => `${run}-D${n}`;
+    const DAY = 86_400_000;
+    // D1 llegó hace 100 días y nunca se vendió en A (sí en B); D2 se vendió por última vez hace
+    // 100 días y no tiene costo; D3 llegó hace 100 días pero se vendió hoy; D4 recién llegado; D5 sin stock.
+    await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: A.id, dryRun: false, rows: [
+      { row: 2, sku: D(1), name: `${run} Parlante`, price: 19990, cost: 10000, stock: 3 },
+      { row: 3, sku: D(2), name: `${run} Audífonos`, price: 9990, stock: 4 },
+      { row: 4, sku: D(3), name: `${run} Cable`, price: 2990, cost: 1000, stock: 10 },
+      { row: 5, sku: D(5), name: `${run} Teclado`, price: 7990, cost: 4000, stock: 0 },
+    ] });
+    const vd = new Map((await app.prisma.variant.findMany({ where: { sku: { startsWith: `${run}-D` } } })).map((v) => [v.sku, v]));
+    const old = new Date(Date.now() - 100 * DAY);
+    const oldIds = [D(1), D(2), D(3)].map((k) => vd.get(k)!.id);
+    await app.prisma.$executeRaw`UPDATE inventory_movements SET "createdAt" = ${old}
+      WHERE "branchId" = ${A.id} AND id IN (SELECT "movementId" FROM inventory_lines WHERE "variantId" = ANY(${oldIds}::text[]))`;
+    await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: A.id, dryRun: false, rows: [{ row: 2, sku: D(4), name: `${run} Mouse`, price: 5990, cost: 3000, stock: 2 }] });
+    await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: B.id, dryRun: false, rows: [{ row: 2, sku: D(1), stock: 2 }] });
+    const line = (sku: string, price: number) => {
+      const v = vd.get(sku)!;
+      return { variantId: v.id, variantGroupId: v.variantGroupId, quantity: 1, unitPrice: price, priceSource: 'NORMAL', discountAmount: 0, subtotal: price };
+    };
+    const csD = await req(cashier.token, 'POST', '/cash-sessions', { cashRegisterId: register.id, initialFund: 0 }, 201);
+    const oldSale = await req(cashier.token, 'POST', '/sales', { branchId: A.id, sessionId: csD.id, customerId: null, docType: 'BOLETA', lines: [line(D(2), 9990)], payments: [{ method: 'CASH', amount: 9990 }] }, 201);
+    await app.prisma.salesDocument.update({ where: { id: oldSale.document.id }, data: { createdAt: old } });
+    await req(cashier.token, 'POST', '/sales', { branchId: A.id, sessionId: csD.id, customerId: null, docType: 'BOLETA', lines: [line(D(3), 2990)], payments: [{ method: 'CASH', amount: 2990 }] }, 201);
+    const sD = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 0 }, 201);
+    await req(mgrB.token, 'POST', '/sales', { branchId: B.id, sessionId: sD.id, customerId: null, docType: 'BOLETA', lines: [line(D(1), 19990)], payments: [{ method: 'CASH', amount: 19990 }] }, 201);
+
+    type DeadItem = { sku: string; stock: number; unitCost: number | null; costValue: number | null; price: number | null; priceValue: number | null;
+      lastSale: string | null; daysWithoutSale: number | null; firstEntry: string | null; supplierName: string | null; soldElsewhere: { branchId: string; branchName: string; units: number }[] };
+    const ds = await req(admin.token, 'GET', `/reports/dead-stock?branchId=${A.id}&days=90`) as { days: number; totals: Record<string, number>; items: DeadItem[] };
+    assert.deepEqual(ds.items.map((i) => i.sku), [D(1), D(2)]); checks++;                                 // con costo primero
+    const [i1, i2] = ds.items as [DeadItem, DeadItem];
+    assert.deepEqual([i1.stock, i1.unitCost, i1.costValue, i1.price, i1.priceValue, i1.lastSale, i1.daysWithoutSale], [3, 10000, 30000, 19990, 59970, null, null]); checks++;
+    assert.deepEqual(i1.soldElsewhere, [{ branchId: B.id, branchName: B.name, units: 1 }]); checks++;
+    assert.equal(Math.abs(Date.parse(i1.firstEntry!) - old.getTime()) < 1000, true); checks++;
+    assert.deepEqual([i2.stock, i2.unitCost, i2.costValue, i2.priceValue, i2.daysWithoutSale, i2.soldElsewhere.length], [3, null, null, 29970, 100, 0]); checks++;
+    assert.deepEqual(ds.totals, { items: 2, units: 6, costValue: 30000, priceValue: 59970 + 29970, withoutCost: 1 }); checks++;
+    // Con 120 días: D2 se vendió dentro del período y D1 lleva menos de 120 días en el local.
+    const ds120 = await req(admin.token, 'GET', `/reports/dead-stock?branchId=${A.id}&days=120`) as { items: DeadItem[] };
+    assert.equal(ds120.items.length, 0); checks++;
+    // El encargado de B solo ve B; en B el parlante se vendió hoy.
+    const dsB = await req(mgrB.token, 'GET', `/reports/dead-stock?branchId=${B.id}&days=30`) as { items: DeadItem[] };
+    assert.equal(dsB.items.some((i) => i.sku === D(1)), false); checks++;
+    await req(cashier.token, 'GET', `/reports/dead-stock?branchId=${A.id}`, undefined, 403);
+    await req(mgrB.token, 'GET', `/reports/dead-stock?branchId=${A.id}`, undefined, 403);
+    await req(admin.token, 'GET', `/reports/dead-stock?branchId=${A.id}&days=5`, undefined, 422);
+    await req(cashier.token, 'POST', `/cash-sessions/${csD.id}/close`, { declaredCash: 9990 + 2990 });
+    await req(mgrB.token, 'POST', `/cash-sessions/${sD.id}/close`, { declaredCash: 19990 });
+  }
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useLocation, useNavigate } from "react-router-dom";
 import { toast } from "sonner";
 import { BadgePercent, X } from "lucide-react";
 import { apiClient } from "@/api";
@@ -31,6 +32,8 @@ const TYPES: Record<PromotionType, string> = {
   PERCENT_OFF: "% de descuento",
 };
 const errorMessage = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+/** Promoción a medio armar que otra página manda en `location.state.promotionPreset` (p. ej. liquidar lo detenido). */
+export interface PromotionPreset { name: string; type: PromotionType; percent?: number; variantIds: string[]; branchIds: string[]; days?: number }
 const units = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 3 });
 
 /** Promociones automáticas de la caja (2x1, N por $X, % con fecha). */
@@ -38,6 +41,15 @@ export default function PromotionsPage() {
   const qc = useQueryClient();
   const [show, setShow] = useState<Show>("current");
   const [editing, setEditing] = useState<Promotion | "new" | null>(null);
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [preset, setPreset] = useState<PromotionPreset | undefined>(() => (location.state as { promotionPreset?: PromotionPreset } | null)?.promotionPreset);
+  useEffect(() => {
+    if (!preset) return;
+    setEditing("new");
+    navigate(location.pathname, { replace: true, state: null }); // que recargar no la vuelva a abrir
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [removing, setRemoving] = useState<Promotion | null>(null);
   const promos = useQuery({ queryKey: ["promotions"], queryFn: () => apiClient.getPromotions() });
   const rows = useMemo(() => (promos.data ?? []).filter((p) =>
@@ -113,7 +125,8 @@ export default function PromotionsPage() {
         </table>
       </div>
 
-      {editing && <PromotionDialog promo={editing === "new" ? null : editing} onClose={() => setEditing(null)} onDone={async () => { setEditing(null); await refresh(); }} />}
+      {editing && <PromotionDialog promo={editing === "new" ? null : editing} preset={editing === "new" ? preset : undefined}
+        onClose={() => { setEditing(null); setPreset(undefined); }} onDone={async () => { setEditing(null); setPreset(undefined); await refresh(); }} />}
       <Dialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
@@ -134,24 +147,24 @@ export default function PromotionsPage() {
   );
 }
 
-function PromotionDialog({ promo, onClose, onDone }: { promo: Promotion | null; onClose: () => void; onDone: () => void }) {
+function PromotionDialog({ promo, preset, onClose, onDone }: { promo: Promotion | null; preset?: PromotionPreset; onClose: () => void; onDone: () => void }) {
   const { auth, branches } = useApp();
   const isAdmin = auth.user?.role === "ADMIN";
   const variants = useQuery({ queryKey: ["variants-all"], queryFn: () => apiClient.getVariants() });
   const categories = useQuery({ queryKey: ["categories"], queryFn: () => apiClient.getProductCategories() });
-  const [name, setName] = useState(promo?.name ?? "");
-  const [type, setTypeState] = useState<PromotionType>(promo?.type ?? "BUY_X_PAY_Y");
+  const [name, setName] = useState(promo?.name ?? preset?.name ?? "");
+  const [type, setTypeState] = useState<PromotionType>(promo?.type ?? preset?.type ?? "BUY_X_PAY_Y");
   const [buyQty, setBuyQty] = useState(String(promo?.buyQty ?? 2));
   const [payQty, setPayQty] = useState(String(promo?.payQty ?? 1));
   const [bundlePrice, setBundlePrice] = useState(promo?.bundlePrice ? String(promo.bundlePrice) : "");
-  const [percent, setPercent] = useState(promo?.percent ? String(promo.percent) : "");
+  const [percent, setPercent] = useState(promo?.percent ? String(promo.percent) : preset?.percent ? String(preset.percent) : "");
   const [scope, setScope] = useState<"products" | "category">(promo?.categoryId ? "category" : "products");
   const [categoryId, setCategoryId] = useState(promo?.categoryId ?? "");
-  const [itemIds, setItemIds] = useState<string[]>(promo?.items.map((i) => i.variantId) ?? []);
-  const [allBranches, setAllBranches] = useState(isAdmin ? !promo || promo.branchIds.length === 0 : false);
-  const [branchIds, setBranchIds] = useState<string[]>(promo?.branchIds ?? []);
+  const [itemIds, setItemIds] = useState<string[]>(promo?.items.map((i) => i.variantId) ?? preset?.variantIds ?? []);
+  const [allBranches, setAllBranches] = useState(isAdmin ? (promo ? promo.branchIds.length === 0 : !preset?.branchIds.length) : false);
+  const [branchIds, setBranchIds] = useState<string[]>(promo?.branchIds ?? preset?.branchIds ?? []);
   const [startsOn, setStartsOn] = useState(promo?.startsOn ?? localDay());
-  const [endsOn, setEndsOn] = useState(promo?.endsOn ?? addDays(localDay(), 7));
+  const [endsOn, setEndsOn] = useState(promo?.endsOn ?? addDays(localDay(), preset?.days ?? 7));
   const [isActive, setIsActive] = useState(promo?.isActive ?? true);
   const [busy, setBusy] = useState(false);
   // Al pasar a "N por $X" un grupo de 3 es lo típico ("3 por $1.000").

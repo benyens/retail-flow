@@ -4,6 +4,7 @@ import { useApp } from '@/state/AppContext';
 import { cn } from '@/lib/utils';
 import {
   DatabaseBackup,
+  PackageX,
   ShoppingCart,
   Receipt,
   RotateCcw,
@@ -67,6 +68,7 @@ const adminLinks = [
   { to: '/admin/stock', icon: Boxes, label: 'Stock' },
   { to: '/admin/vencimientos', icon: Hourglass, label: 'Vencimientos' },
   { to: '/admin/pedido', icon: ClipboardList, label: 'Pedido sugerido' },
+  { to: '/admin/sin-movimiento', icon: PackageX, label: 'Sin movimiento' },
   { to: '/admin/traslados', icon: Truck, label: 'Traslados' },
   { to: '/admin/inventario', icon: ClipboardCheck, label: 'Toma de inventario' },
   { to: '/admin/employees', icon: Users, label: 'Empleados' },

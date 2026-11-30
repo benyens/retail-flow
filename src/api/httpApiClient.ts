@@ -261,6 +261,9 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns> {
     return get(`/reports/sales-patterns${qs({ branchId: filters.branchId, from: filters.from, to: filters.to })}`);
   }
+  getDeadStock(branchId: string, days: number): Promise<import('@/types').DeadStockReport> {
+    return get(`/reports/dead-stock${qs({ branchId, days: String(days) })}`);
+  }
   getBackup(range: { from: string; to: string }): Promise<import('@/types').BackupData> {
     return get(`/backup${qs({ from: range.from, to: range.to })}`);
   }

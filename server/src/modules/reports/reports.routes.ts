@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ReportService } from "./report.service.js";
 import { ReorderService } from "./reorder.service.js";
+import { DeadStockService } from "./dead-stock.service.js";
 import { PatternsService } from "./patterns.service.js";
 import { BackupService, BackupTooLargeError } from "./backup.service.js";
 import { AuditService } from "./audit.service.js";
@@ -106,6 +107,17 @@ export async function reportsRoutes(fastify: FastifyInstance) {
     }).safeParse(request.query);
     if (!parsed.success) return reply.status(422).send({ error: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
     return reorderService.suggest(parsed.data.branchId, parsed.data.days, parsed.data.coverDays);
+  });
+
+  // Productos sin movimiento: stock que no se vende hace `days` días (capital detenido).
+  const deadStock = new DeadStockService(fastify.prisma);
+  fastify.get('/api/v1/reports/dead-stock', { preHandler: [fastify.authenticate, fastify.authorize(['ADMIN', 'MANAGER'])] }, async (request, reply) => {
+    const parsed = z.object({
+      branchId: z.string().min(1),
+      days: z.coerce.number().int().min(15).max(365).default(90),
+    }).safeParse(request.query);
+    if (!parsed.success) return reply.status(422).send({ error: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
+    return deadStock.report(parsed.data.branchId, parsed.data.days, request.user.branchIds);
   });
 
   // Todas las sucursales a las que el usuario tiene acceso (authenticate ya las filtró a activas).

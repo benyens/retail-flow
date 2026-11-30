@@ -833,6 +833,46 @@ export interface ReorderReport {
   groups: ReorderGroup[];
 }
 
+// ============ Productos sin movimiento ============
+
+export interface DeadStockItem {
+  variantId: string;
+  name: string;
+  sku: string;
+  barcode?: string;
+  unit: string;
+  categoryId: string | null;
+  categoryName: string | null;
+  /** false si el producto o la variante están desactivados (no se pueden vender). */
+  isActive: boolean;
+  stock: number;
+  /** Último costo neto (null si nunca se registró). */
+  unitCost: number | null;
+  /** Precio con IVA en la lista del local (null si no tiene). */
+  price: number | null;
+  /** stock × costo neto. */
+  costValue: number | null;
+  /** stock × precio. */
+  priceValue: number | null;
+  /** Última venta en este local (null = nunca). */
+  lastSale: string | null;
+  daysWithoutSale: number | null;
+  /** Primera y última entrada registrada al local (compra, traslado, ajuste, importación). */
+  firstEntry: string | null;
+  lastEntry: string | null;
+  supplierName: string | null;
+  /** Otros locales del usuario donde sí se vendió en el período (unidades netas). */
+  soldElsewhere: { branchId: string; branchName: string; units: number }[];
+}
+
+export interface DeadStockReport {
+  branchId: string;
+  days: number;
+  generatedAt: string;
+  totals: { items: number; units: number; costValue: number; priceValue: number; withoutCost: number };
+  items: DeadStockItem[];
+}
+
 // ============ Ventas por hora y cajero ============
 
 export interface SalesPatternCashier {
