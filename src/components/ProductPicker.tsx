@@ -4,6 +4,7 @@ import type { VariantWithProduct } from "@/types";
 import { Input } from "@/components/ui/input";
 import BarcodeScanButton from "@/components/BarcodeScanButton";
 import { toast } from "sonner";
+import { codeCandidates } from "@/utils/barcode";
 
 const qtyFmt = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 3 });
 
@@ -32,8 +33,8 @@ export default function ProductPicker({ variants, stock, onPick, placeholder = "
   }, [query]);
 
   const exact = (code: string) => {
-    const c = code.toLowerCase();
-    return variants.find((v) => (v.barcode ?? "").toLowerCase() === c || v.sku.toLowerCase() === c);
+    const codes = codeCandidates(code);
+    return variants.find((v) => codes.includes((v.barcode ?? "").toLowerCase())) ?? variants.find((v) => v.sku.toLowerCase() === code.trim().toLowerCase());
   };
 
   const results = useMemo(() => {

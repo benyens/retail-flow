@@ -55,6 +55,7 @@ import BarcodeScanButton from "@/components/BarcodeScanButton";
 import { PriceEditDialog } from "@/modules/pos/components/PriceEditDialog";
 import DiscountDialog from "@/modules/pos/components/DiscountDialog";
 import ApprovalDialog from "@/modules/pos/components/ApprovalDialog";
+import { codeCandidates } from "@/utils/barcode";
 import { applyDiscounts, cashierExcess, exceedsCashierCap, type DiscountRule } from "@/utils/discounts";
 import type { DiscountApproval } from "@/types";
 import { CashCloseDialog } from "@/modules/cash/components/CashCloseDialog";
@@ -390,7 +391,8 @@ export default function POSPage() {
   // agrega al carrito; si no, queda en el buscador para elegir a mano.
   const handleScanned = (code: string) => {
     const c = code.toLowerCase();
-    const match = variants.find((v) => (v.barcode ?? "").toLowerCase() === c || v.sku.toLowerCase() === c);
+    const codes = codeCandidates(code);
+    const match = variants.find((v) => codes.includes((v.barcode ?? "").toLowerCase())) ?? variants.find((v) => v.sku.toLowerCase() === c);
     if (match) {
       addVariantToCart(match); // avisa si no hay stock
       setQuery("");
@@ -744,9 +746,10 @@ export default function POSPage() {
     // 2) Caso lector de código de barras o SKU exacto
     const qLower = raw.toLowerCase();
 
+    const codes = codeCandidates(raw);
     const exact =
       variants.find(
-        (v) => (v.barcode ?? "").toLowerCase() === qLower
+        (v) => codes.includes((v.barcode ?? "").toLowerCase())
       ) ??
       variants.find(
         (v) => (v.sku ?? "").toLowerCase() === qLower

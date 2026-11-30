@@ -312,6 +312,8 @@ export interface VariantPrice {
   variantId: string;
   priceListId: string;
   price: number;
+  /** Último cambio real del precio (ISO). */
+  changedAt?: string;
 }
 
 export interface WholesaleTier {

@@ -86,7 +86,19 @@ try {
   const keep = await req(admin.token, 'POST', '/catalog/import', { ...base, updateExisting: false, dryRun: true, rows: [{ row: 2, sku: sku(1), price: 9999 }] });
   assert.equal(keep.rows[0].action, 'unchanged'); checks++;
 
-  console.log(`EXTRAS OK: ${checks} checks (importación de catálogo).`);
+  // ---------------- Fecha de cambio de precios (etiquetas) ----------------
+  const priceRow = await app.prisma.salesVariantPrice.findUniqueOrThrow({ where: { variantId_priceListId: { variantId: arroz.id, priceListId: list.id } } });
+  await new Promise(r => setTimeout(r, 20));
+  await req(admin.token, 'PUT', '/variant-prices', { variantId: arroz.id, priceListId: list.id, price: Number(priceRow.price) });
+  const same = await app.prisma.salesVariantPrice.findUniqueOrThrow({ where: { id: priceRow.id } });
+  assert.equal(same.changedAt.getTime(), priceRow.changedAt.getTime()); checks++; // mismo precio: no cambia la fecha
+  await req(admin.token, 'PUT', '/variant-prices', { variantId: arroz.id, priceListId: list.id, price: Number(priceRow.price) + 10 });
+  const moved = await app.prisma.salesVariantPrice.findUniqueOrThrow({ where: { id: priceRow.id } });
+  assert.ok(moved.changedAt > priceRow.changedAt); checks++;
+  const listed = await req(admin.token, 'GET', '/variant-prices');
+  assert.equal(listed.find((x: { id: string; changedAt?: string }) => x.id === priceRow.id)?.changedAt, moved.changedAt.toISOString()); checks++;
+
+  console.log(`EXTRAS OK: ${checks} checks (importación de catálogo, fecha de cambio de precios).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

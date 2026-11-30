@@ -327,7 +327,7 @@ export class CatalogService {
 
   async listVariantPrices() {
     const prices = await this.prisma.salesVariantPrice.findMany();
-    return prices.map((p) => ({ id: p.id, variantId: p.variantId, priceListId: p.priceListId, price: Number(p.price) }));
+    return prices.map((p) => ({ id: p.id, variantId: p.variantId, priceListId: p.priceListId, price: Number(p.price), changedAt: p.changedAt.toISOString() }));
   }
 
   /** Quita el precio de una lista: el producto deja de verse y venderse en esos locales. */
@@ -344,13 +344,14 @@ export class CatalogService {
   async setVariantPrice(variantId: string, priceListId: string, price: number, performedBy: string) {
     return this.prisma.$transaction(async tx => {
     const before = await tx.salesVariantPrice.findUnique({ where: { variantId_priceListId: { variantId, priceListId } } });
+    // changedAt solo se mueve si el precio de verdad cambió.
     const record = await tx.salesVariantPrice.upsert({
       where: { variantId_priceListId: { variantId, priceListId } },
       create: { variantId, priceListId, price },
-      update: { price },
+      update: before && Number(before.price) === price ? {} : { price, changedAt: new Date() },
     });
     await AuditService.log(tx, { userId: performedBy, action: "SET_PRICE", entityType: "VariantPrice", entityId: record.id, beforeData: { price: before ? Number(before.price) : null }, afterData: { variantId, priceListId, price } });
-    return { id: record.id, variantId: record.variantId, priceListId: record.priceListId, price: Number(record.price) };
+    return { id: record.id, variantId: record.variantId, priceListId: record.priceListId, price: Number(record.price), changedAt: record.changedAt.toISOString() };
     });
   }
 

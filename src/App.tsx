@@ -32,6 +32,8 @@ const TransfersPage = lazy(() => import("@/modules/admin/pages/TransfersPage"));
 const StockCountPage = lazy(() => import("@/modules/admin/pages/StockCountPage"));
 const ProfitPage = lazy(() => import("@/modules/admin/pages/ProfitPage"));
 const ImportCatalogPage = lazy(() => import("@/modules/admin/pages/ImportCatalogPage"));
+const LabelsPage = lazy(() => import("@/modules/admin/pages/LabelsPage"));
+const LabelsPrintPage = lazy(() => import("@/pages/LabelsPrintPage"));
 
 const queryClient = new QueryClient();
 
@@ -74,6 +76,14 @@ function AppRoutes() {
         </ProtectedRoute>
       } />
 
+      <Route path="/etiquetas/imprimir" element={
+        <ProtectedRoute>
+          <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
+            <LabelsPrintPage />
+          </Suspense>
+        </ProtectedRoute>
+      } />
+
       <Route path="/" element={
         <ProtectedRoute>
           <MainLayout />
@@ -94,6 +104,7 @@ function AppRoutes() {
         <Route path="inicio" element={<DashboardPage />} />
         <Route path="admin/catalogo" element={<ProductCatalogPage />} />
         <Route path="admin/importar" element={<ImportCatalogPage />} />
+        <Route path="admin/etiquetas" element={<LabelsPage />} />
         <Route path="admin/precios" element={<PriceManagementPage />} />
         <Route path="admin/mayorista" element={<WholesalePage />} />
         <Route path="admin/ingresar-factura" element={<PurchaseEntryPage />} />

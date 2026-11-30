@@ -203,11 +203,12 @@ export class CatalogImportService {
       }
       changed.push(p.sku);
 
-      if (row.price != null && input.priceListId) {
+      const current = p.existing?.prices[0] ? Number(p.existing.prices[0].price) : null;
+      if (row.price != null && input.priceListId && Math.round(row.price) !== current) {
         await tx.salesVariantPrice.upsert({
           where: { variantId_priceListId: { variantId, priceListId: input.priceListId } },
           create: { variantId, priceListId: input.priceListId, price: Math.round(row.price) },
-          update: { price: Math.round(row.price) },
+          update: { price: Math.round(row.price), changedAt: new Date() },
         });
       }
       if ((row.stock != null || row.minStock != null) && input.branchId) {
