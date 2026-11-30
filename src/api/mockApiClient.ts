@@ -1419,6 +1419,11 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
   async getSupplierPayments(_id: string): Promise<import('@/types').SupplierPayment[]> { await delay(100); return []; }
   async paySupplier(_id: string, _input: { amount: number }): Promise<{ id: string; paidAmount: number; pending: number }> { throw new Error('No disponible en el modo de prueba'); }
   async setPurchaseDueDate(id: string, dueDate: string | null) { await delay(100); return { id, dueDate: dueDate ?? undefined }; }
+  async getQuotes(_filters: { branchId?: string; status?: import('@/types').QuoteListStatus; search?: string }): Promise<import('@/types').QuoteSummary[]> { await delay(100); return []; }
+  async getQuote(_id: string): Promise<import('@/types').Quote> { throw new Error('No disponible en el modo de prueba'); }
+  async createQuote(_input: import('@/types').QuoteInput): Promise<{ id: string; number: number; total: number }> { throw new Error('No disponible en el modo de prueba'); }
+  async updateQuote(_id: string, _input: import('@/types').QuoteInput): Promise<{ id: string; number: number; total: number }> { throw new Error('No disponible en el modo de prueba'); }
+  async cancelQuote(_id: string): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
   async getStockLots(_filters: { branchId?: string; status?: import('@/types').StockLotStatus; days?: number }): Promise<import('@/types').StockLot[]> { await delay(100); return []; }
   async createStockLot(_input: { branchId: string; variantId: string; expiryDate: string; quantity: number; notes?: string }): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
   async writeOffStockLot(_id: string, _input: { quantity: number; notes?: string }): Promise<{ id: string; quantity: number; stock: number; closed: boolean }> { throw new Error('No disponible en el modo de prueba'); }

@@ -2,6 +2,7 @@ import { countRoutes } from "./modules/stock/count.routes.js";
 import { discountApprovalRoutes } from "./modules/sales/discount-approval.routes.js";
 import { catalogImportRoutes } from "./modules/catalog/import.routes.js";
 import { expenseRoutes } from "./modules/expenses/expense.routes.js";
+import { quoteRoutes } from "./modules/sales/quote.routes.js";
 import { transferRoutes } from "./modules/stock/transfer.routes.js";
 import { lotRoutes } from "./modules/stock/lot.routes.js";
 import { organizationRoutes } from "./modules/organization/organization.routes.js";
@@ -111,6 +112,7 @@ export async function buildApp() {
   await app.register(discountApprovalRoutes);
   await app.register(catalogImportRoutes);
   await app.register(expenseRoutes);
+  await app.register(quoteRoutes);
 
   app.get("/health", async () => ({ status: "ok" }));
 

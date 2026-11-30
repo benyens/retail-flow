@@ -54,6 +54,10 @@ export class AccessService {
       const resource = await this.prisma.stockCount.findUnique({ where: { id } });
       if (!resource || !allowed(resource.branchId)) return false;
     }
+    if (route.startsWith('/api/v1/quotes/:id')) {
+      const resource = await this.prisma.quote.findUnique({ where: { id }, select: { branchId: true } });
+      if (!resource || !allowed(resource.branchId)) return false;
+    }
     if (route.startsWith('/api/v1/stock-lots/:id')) {
       const resource = await this.prisma.stockLot.findUnique({ where: { id } });
       if (!resource || !allowed(resource.branchId)) return false;

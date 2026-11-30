@@ -26,6 +26,9 @@ const StockPage = lazy(() => import("@/modules/admin/pages/StockPage"));
 const EmployeesPage = lazy(() => import("@/modules/admin/pages/EmployeesPage"));
 const ReceiptPage = lazy(() => import("@/pages/ReceiptPage"));
 const CashClosePrintPage = lazy(() => import("@/pages/CashClosePrintPage"));
+const QuotePrintPage = lazy(() => import("@/pages/QuotePrintPage"));
+const QuotesPage = lazy(() => import("@/modules/pos/pages/QuotesPage"));
+const QuoteEditorPage = lazy(() => import("@/modules/pos/pages/QuoteEditorPage"));
 const CashClosingsPage = lazy(() => import("@/modules/admin/pages/CashClosingsPage"));
 const DashboardPage = lazy(() => import("@/modules/admin/pages/DashboardPage"));
 const OrganizationPage = lazy(() => import("@/modules/admin/pages/OrganizationPage"));
@@ -84,6 +87,14 @@ function AppRoutes() {
         </ProtectedRoute>
       } />
 
+      <Route path="/cotizacion/:id/imprimir" element={
+        <ProtectedRoute>
+          <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
+            <QuotePrintPage />
+          </Suspense>
+        </ProtectedRoute>
+      } />
+
       <Route path="/cierre/:id" element={
         <ProtectedRoute>
           <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
@@ -115,6 +126,9 @@ function AppRoutes() {
         <Route path="pos/devoluciones" element={<SalesHistoryPage mode="returns" />} />
         <Route path="pos/movimientos" element={<RegisterGate><CashMovementsPage /></RegisterGate>} />
         <Route path="pos/cerrar" element={<RegisterGate><CashClosePage /></RegisterGate>} />
+        <Route path="cotizaciones" element={<QuotesPage />} />
+        <Route path="cotizaciones/nueva" element={<QuoteEditorPage key="nueva" />} />
+        <Route path="cotizaciones/:id" element={<QuoteEditorPage key="editar" />} />
     
         <Route element={<AdminRoute />}>
         <Route path="inicio" element={<DashboardPage />} />

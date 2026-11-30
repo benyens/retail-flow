@@ -833,6 +833,77 @@ export interface ReorderReport {
   groups: ReorderGroup[];
 }
 
+// ============ Cotizaciones ============
+
+export type QuoteStatus = 'OPEN' | 'SOLD' | 'CANCELLED';
+/** open: vigentes · expired: vigentes con la fecha pasada · sold · cancelled · all */
+export type QuoteListStatus = 'open' | 'expired' | 'sold' | 'cancelled' | 'all';
+
+export interface QuoteSummary {
+  id: string;
+  /** Correlativo para el cliente. */
+  number: number;
+  branchId: string;
+  branchName: string;
+  customerId?: string;
+  /** Cliente registrado o el nombre escrito a mano. */
+  customerName: string;
+  customerRut?: string;
+  customerContact?: string;
+  /** AAAA-MM-DD */
+  validUntil: string;
+  status: QuoteStatus;
+  /** Vigente pero con la fecha de validez pasada. */
+  expired: boolean;
+  total: number;
+  discountTotal: number;
+  linesCount: number;
+  notes?: string;
+  createdAt: string;
+  createdByName: string;
+  salesDocumentId?: string;
+  soldAt?: string;
+}
+
+export interface QuoteLine {
+  id: string;
+  variantId: string;
+  variantGroupId: string;
+  description: string;
+  sku: string;
+  barcode?: string;
+  quantity: number;
+  /** Con IVA, calculado por el servidor al cotizar. */
+  unitPrice: number;
+  priceSource: 'NORMAL' | 'WHOLESALE';
+  discountAmount: number;
+  subtotal: number;
+  /** Precio de lista de hoy en el local (para avisar si cambió). */
+  currentPrice?: number;
+  stock: number;
+  /** Se puede vender hoy en el local (activo y con precio). */
+  available: boolean;
+}
+
+export interface Quote extends QuoteSummary {
+  customerEmail?: string;
+  customerPhone?: string;
+  branchAddress?: string;
+  company?: { name: string; rut: string; address: string };
+  lines: QuoteLine[];
+}
+
+export interface QuoteInput {
+  branchId: string;
+  customerId?: string | null;
+  customerName?: string;
+  customerContact?: string;
+  validUntil: string;
+  notes?: string;
+  /** El precio lo pone el servidor; el cliente manda cantidades y descuentos. */
+  lines: { variantId: string; quantity: number; discountAmount: number }[];
+}
+
 // ============ Vencimientos ============
 
 /** review: vencidos y por vencer en N días · expired: vencidos · open: todos con stock estimado · all: también los que se dan por vendidos. */

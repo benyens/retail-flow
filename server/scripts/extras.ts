@@ -402,7 +402,72 @@ try {
   assert.equal(plain.openingCount, undefined); checks++;
   await req(mgrB.token, 'POST', `/cash-sessions/${plain.id}/close`, { declaredCash: 0 });
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja).`);
+  // ---------------- Cotizaciones ----------------
+  const quoteBody = (branchId: string, lines: { variantId: string; quantity: number; discountAmount?: number }[], extra: Record<string, unknown> = {}) =>
+    ({ branchId, customerName: `${run} Juan Pérez`, customerContact: '+56 9 1234 5678', validUntil: cday(15), lines, ...extra });
+  const q1 = await req(mgrB.token, 'POST', '/quotes', quoteBody(B.id, [{ variantId: vx.id, quantity: 2, discountAmount: 100 }], { notes: 'Instalación incluida' }), 201);
+  assert.equal(Number.isInteger(q1.number), true); assert.equal(q1.total, 1900); checks += 2;
+  const q1d = await req(mgrB.token, 'GET', `/quotes/${q1.id}`);
+  assert.deepEqual([q1d.lines[0].unitPrice, q1d.lines[0].subtotal, q1d.lines[0].priceSource, q1d.lines[0].currentPrice, q1d.customerName, q1d.status, q1d.expired],
+    [1000, 1900, 'NORMAL', 1000, `${run} Juan Pérez`, 'OPEN', false]); checks++;
+  assert.equal(!!q1d.company?.name, true); checks++;
+  // El precio lo pone el servidor (lista del local o mayorista): lo que mande el cliente no cuenta.
+  const mayorista = await app.prisma.priceList.findFirstOrThrow({ where: { type: 'MAYORISTA' } });
+  await app.prisma.wholesaleTier.create({ data: { variantGroupId: vx.variantGroupId, priceListId: mayorista.id, minQty: 10, unitPrice: 800 } });
+  const q2 = await req(mgrB.token, 'POST', '/quotes', quoteBody(B.id, [{ variantId: vx.id, quantity: 12, unitPrice: 1 } as never]), 201);
+  const q2d = await req(mgrB.token, 'GET', `/quotes/${q2.id}`);
+  assert.deepEqual([q2d.lines[0].unitPrice, q2d.lines[0].priceSource, q2d.total], [800, 'WHOLESALE', 9600]); checks++;
+  await app.prisma.wholesaleTier.deleteMany({ where: { variantGroupId: vx.variantGroupId, minQty: 10 } });
+  // Tope del cajero y validaciones.
+  const cap = (await req(cashier.token, 'GET', '/settings/pos')).maxCashierDiscountPct as number;
+  const overCap = await req(cashier.token, 'POST', '/quotes', quoteBody(A.id, [{ variantId: vx.id, quantity: 1, discountAmount: Math.ceil(1000 * cap / 100) + 50 }]), 409);
+  assert.match(overCap.message, /supera tu tope/); checks++;
+  await req(cashier.token, 'POST', '/quotes', quoteBody(A.id, [{ variantId: vx.id, quantity: 1, discountAmount: Math.ceil(1000 * cap / 100) }]), 201);
+  await req(mgrB.token, 'POST', '/quotes', quoteBody(B.id, [{ variantId: vx.id, quantity: 1 }], { validUntil: cday(-1) }), 409);
+  await req(mgrB.token, 'POST', '/quotes', quoteBody(B.id, [{ variantId: vx.id, quantity: 1 }, { variantId: vx.id, quantity: 2 }]), 409);
+  await req(mgrB.token, 'POST', '/quotes', quoteBody(B.id, []), 422);
+  await req(mgrB.token, 'POST', '/quotes', quoteBody(B.id, [{ variantId: vx.id, quantity: 1, discountAmount: 5000 }]), 409);
+  await req(mgrB.token, 'POST', '/quotes', quoteBody(A.id, [{ variantId: vx.id, quantity: 1 }]), 403);
+  await req(cashier.token, 'GET', `/quotes?branchId=${B.id}`, undefined, 403);
+  await req(cashier.token, 'GET', `/quotes/${q1.id}`, undefined, 403);
+  await req(cashier.token, 'POST', `/quotes/${q1.id}/cancel`, undefined, 403);
+  // Listado y búsqueda.
+  const openB = await req(mgrB.token, 'GET', `/quotes?branchId=${B.id}&status=open`) as { id: string }[];
+  assert.equal(openB.some((q) => q.id === q1.id), true); checks++;
+  const byNumber = await req(mgrB.token, 'GET', `/quotes?branchId=${B.id}&status=all&search=${q1.number}`) as { id: string; number: number }[];
+  assert.deepEqual(byNumber.filter((q) => q.number === q1.number).map((q) => q.id), [q1.id]); checks++;   // (el nombre de prueba también tiene dígitos)
+  assert.equal((await req(mgrB.token, 'GET', `/quotes?branchId=${B.id}&status=all&search=${encodeURIComponent('juan pérez')}`)).length >= 2, true); checks++;
+  // Editar y vender desde el POS.
+  const q1u = await req(mgrB.token, 'PUT', `/quotes/${q1.id}`, quoteBody(B.id, [{ variantId: vx.id, quantity: 3, discountAmount: 0 }]));
+  assert.equal(q1u.total, 3000); checks++;
+  const sq = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 0 }, 201);
+  const soldSale = await req(mgrB.token, 'POST', '/sales', { branchId: B.id, sessionId: sq.id, customerId: null, docType: 'BOLETA', quoteId: q1.id,
+    lines: [{ variantId: vx.id, variantGroupId: vx.variantGroupId, quantity: 3, unitPrice: 1000, priceSource: 'NORMAL', discountAmount: 0, subtotal: 3000 }],
+    payments: [{ method: 'CASH', amount: 3000 }] }, 201);
+  const q1s = await req(mgrB.token, 'GET', `/quotes/${q1.id}`);
+  assert.deepEqual([q1s.status, q1s.salesDocumentId], ['SOLD', soldSale.document.id]); checks++;
+  await req(mgrB.token, 'PUT', `/quotes/${q1.id}`, quoteBody(B.id, [{ variantId: vx.id, quantity: 1 }]), 409);
+  await req(mgrB.token, 'POST', `/quotes/${q1.id}/cancel`, undefined, 409);
+  // Una cotización de otro local no se marca (la venta igual pasa).
+  const qa = await req(admin.token, 'POST', '/quotes', quoteBody(A.id, [{ variantId: vx.id, quantity: 1 }]), 201);
+  await req(mgrB.token, 'POST', '/sales', { branchId: B.id, sessionId: sq.id, customerId: null, docType: 'BOLETA', quoteId: qa.id,
+    lines: [{ variantId: vx.id, variantGroupId: vx.variantGroupId, quantity: 1, unitPrice: 1000, priceSource: 'NORMAL', discountAmount: 0, subtotal: 1000 }],
+    payments: [{ method: 'CASH', amount: 1000 }] }, 201);
+  assert.equal((await app.prisma.quote.findUniqueOrThrow({ where: { id: qa.id } })).status, 'OPEN'); checks++;
+  // Anular y vencidas.
+  await req(mgrB.token, 'POST', `/quotes/${q2.id}/cancel`);
+  await req(mgrB.token, 'POST', `/quotes/${q2.id}/cancel`, undefined, 409);
+  const q3 = await req(mgrB.token, 'POST', '/quotes', quoteBody(B.id, [{ variantId: vx.id, quantity: 1 }]), 201);
+  await app.prisma.quote.update({ where: { id: q3.id }, data: { validUntil: new Date(`${cday(-3)}T00:00:00Z`) } });
+  const expiredB = await req(mgrB.token, 'GET', `/quotes?branchId=${B.id}&status=expired`) as { id: string; expired: boolean }[];
+  assert.deepEqual(expiredB.filter((q) => q.id === q3.id).map((q) => q.expired), [true]); checks++;
+  assert.equal((await req(mgrB.token, 'GET', `/quotes?branchId=${B.id}&status=open`)).some((q: { id: string }) => q.id === q3.id), false); checks++;
+  assert.equal((await req(mgrB.token, 'GET', `/quotes?branchId=${B.id}&status=cancelled`)).some((q: { id: string }) => q.id === q2.id), true); checks++;
+  assert.equal(await app.prisma.auditLog.count({ where: { entityType: 'Quote', entityId: { in: [q1.id, q2.id] } } }) >= 4, true); checks++;
+  const sumQ = await req(mgrB.token, 'GET', `/cash-sessions/${sq.id}/summary`);
+  await req(mgrB.token, 'POST', `/cash-sessions/${sq.id}/close`, { declaredCash: sumQ.expectedCash });
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

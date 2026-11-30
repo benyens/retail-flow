@@ -28,6 +28,7 @@ import {
   Wallet,
   Hourglass,
   Calculator,
+  FileText,
   Tag,
   HandCoins,
   ClipboardList,
@@ -48,6 +49,7 @@ const posLinks = [
   { to: '/pos/devoluciones', icon: RotateCcw, label: 'Devoluciones' },
   { to: '/pos/movimientos', icon: ArrowLeftRight, label: 'Movimientos' },
   { to: '/pos/cerrar', icon: Clock, label: 'Cierre Caja' },
+  { to: '/cotizaciones', icon: FileText, label: 'Cotizaciones' },
 ];
 
 const adminLinks = [

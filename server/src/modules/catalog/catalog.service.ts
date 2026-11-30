@@ -244,6 +244,9 @@ export class CatalogService {
         "La variante tiene ventas históricas asociadas; desactívala (isActive: false) en vez de eliminarla",
       );
     }
+    if (await this.prisma.quoteLine.count({ where: { variantId: id } })) {
+      throw new CatalogConflictError("La variante aparece en cotizaciones; desactívala (isActive: false) en vez de eliminarla");
+    }
     await this.prisma.variant.delete({ where: { id } });
   }
 

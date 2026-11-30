@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import { formatCurrency, formatDateTime } from "@/utils/format";
 import CashCounter from "@/components/CashCounter";
+import { takePendingQuote } from "@/utils/quotes";
 import { type CountDraft, countTotal, draftToCount } from "@/utils/cash";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -140,12 +141,15 @@ export default function POSPage() {
   const [approval, setApproval] = useState<DiscountApproval | null>(null);
   const [approvalRequest, setApprovalRequest] = useState<{ summary: string; excess: number; reason: string; apply?: () => void; thenPay?: boolean } | null>(null);
   const cart = useMemo(() => applyDiscounts(baseCart, lineDiscounts, cartDiscount), [baseCart, lineDiscounts, cartDiscount]);
+  // Cotización que se está vendiendo (al cobrar queda vendida).
+  const [quoteRef, setQuoteRef] = useState<{ id: string; number: number } | null>(null);
   const clearCart = () => {
     setCart(emptyCart);
     setLineDiscounts({});
     setCartDiscount(null);
     setDiscountReason("");
     setApproval(null);
+    setQuoteRef(null);
   };
   // Tope de descuento: solo el cajero tiene; encargado y admin no (null = sin tope).
   const discountCap = auth.user?.role === "CASHIER" ? cashierCapPct : null;
@@ -331,6 +335,40 @@ export default function POSPage() {
       }
     })();
   }, [currentSession, selectedCashRegister]);
+
+  // Cotización mandada desde /cotizaciones: se carga una vez, con los precios y el stock de hoy.
+  useEffect(() => {
+    if (!variants.length) return;
+    const pending = takePendingQuote();
+    if (!pending) return;
+    const skipped: string[] = [];
+    const short: string[] = [];
+    const lines: CartLine[] = [];
+    for (const l of pending.lines) {
+      const v = variants.find((x) => x.id === l.variantId);
+      const available = stockMap.get(l.variantId) ?? Infinity;
+      if (!v || available <= 0) { skipped.push(l.description); continue; }
+      const quantity = Math.min(l.quantity, available);
+      if (quantity < l.quantity) short.push(l.description);
+      const basePrice = priceMap.get(v.id) ?? 0;
+      lines.push({ id: newId(), variantId: v.id, variantGroupId: v.variantGroupId, variant: v, quantity, basePrice, unitPrice: basePrice, priceSource: "NORMAL", subtotal: basePrice * quantity });
+    }
+    setCart(recalculateCart(lines, tiers));
+    setLineDiscounts(Object.fromEntries(pending.lines
+      .filter((l) => l.discountAmount > 0 && lines.some((x) => x.variantId === l.variantId && x.quantity === l.quantity))
+      .map((l) => [l.variantId, { type: "amount", value: l.discountAmount } as DiscountRule])));
+    setCartDiscount(null);
+    setDiscountReason(pending.lines.some((l) => l.discountAmount > 0) ? `Cotización N° ${pending.number}` : "");
+    setQuoteRef({ id: pending.quoteId, number: pending.number });
+    if (pending.customerId) {
+      const c = customers.find((x) => x.id === pending.customerId);
+      if (c) setSelectedCustomer(c);
+    }
+    setMobilePanel("cart");
+    toast.success(`Cotización N° ${pending.number} cargada en el carrito`);
+    if (skipped.length) toast.warning(`Sin stock o sin precio aquí: ${skipped.join(", ")}`);
+    if (short.length) toast.warning(`No alcanza el stock de: ${short.join(", ")} (se cargó lo que hay)`);
+  }, [variants, priceMap, stockMap, tiers, customers]);
 
   // --- mapa de tramos mayoristas por grupo (para mostrar en la lista) ---
   const groupTiersMap = useMemo(() => {
@@ -868,7 +906,8 @@ export default function POSPage() {
         lines,
         payments,
         cart.discountTotal > 0 ? discountReason : undefined,
-        excess > 0 ? approval?.id : undefined
+        excess > 0 ? approval?.id : undefined,
+        quoteRef?.id
       );
 
       toast.success("Venta registrada correctamente", {
@@ -1168,6 +1207,12 @@ export default function POSPage() {
                 F8 vacía carrito
               </span>
             </div>
+            {quoteRef && (
+              <div className="flex items-center justify-between gap-2 rounded-md bg-sky-50 dark:bg-sky-950/40 px-2 py-1 text-xs text-sky-900 dark:text-sky-100">
+                <span>Vendiendo la cotización N° {quoteRef.number}</span>
+                <button type="button" className="underline" onClick={() => setQuoteRef(null)}>Quitar</button>
+              </div>
+            )}
 
             {/* Cliente + Tipo Doc + búsqueda */}
             <div className="flex flex-col gap-2 text-xs">

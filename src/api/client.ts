@@ -184,7 +184,9 @@ export interface ApiClient {
     /** Obligatorio si alguna línea lleva descuento. */
     discountReason?: string,
     /** Autorización de encargado cuando el cajero supera su tope de descuento. */
-    discountApprovalId?: string
+    discountApprovalId?: string,
+    /** Cotización que se vende: queda vendida con esta venta. */
+    quoteId?: string
   ): Promise<{ document: SalesDocument; dteRequest: DTERequest }>;
   /** Tope de descuento de cajeros y otros ajustes del POS. */
   getPosSettings(): Promise<import('@/types').PosSettings>;
@@ -232,6 +234,13 @@ export interface ApiClient {
   /** Pago total o parcial; en efectivo con `sessionId` sale de la caja propia abierta. */
   paySupplier(purchaseInvoiceId: string, input: { amount: number; method: import('@/types').SupplierPaymentMethod; paidAt?: string; notes?: string; sessionId?: string }): Promise<{ id: string; paidAmount: number; pending: number }>;
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }>;
+
+  // Cotizaciones (cualquier usuario del local)
+  getQuotes(filters: { branchId?: string; status?: import('@/types').QuoteListStatus; search?: string }): Promise<import('@/types').QuoteSummary[]>;
+  getQuote(id: string): Promise<import('@/types').Quote>;
+  createQuote(input: import('@/types').QuoteInput): Promise<{ id: string; number: number; total: number }>;
+  updateQuote(id: string, input: import('@/types').QuoteInput): Promise<{ id: string; number: number; total: number }>;
+  cancelQuote(id: string): Promise<{ id: string }>;
 
   // Vencimientos (ADMIN/MANAGER)
   /** Lotes con vencimiento y lo que probablemente queda de cada uno; sin branchId, de todas las sucursales del usuario. */

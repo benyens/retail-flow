@@ -85,7 +85,7 @@ export class SaleService {
 
   async createSale(
     branchId: string, sessionId: string, customerId: string | null, docType: "BOLETA" | "FACTURA",
-    lines: SaleLineInput[], payments: PaymentInput[], createdBy: string, discountReason?: string, discountApprovalId?: string,
+    lines: SaleLineInput[], payments: PaymentInput[], createdBy: string, discountReason?: string, discountApprovalId?: string, quoteId?: string,
   ) {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM cash_sessions WHERE id = ${sessionId} FOR UPDATE`;
@@ -237,6 +237,11 @@ export class SaleService {
           afterData: { branchId, discountTotal, reason, total, approvedBy: approval?.approverId ?? null, approvalId: approval?.id ?? null,
             lines: lines.filter(l => (l.discountAmount ?? 0) > 0)
             .map(l => ({ variantId: l.variantId, gross: Math.round(l.unitPrice * l.quantity), discount: l.discountAmount })) } });
+      }
+
+      // Venta de una cotización: queda vendida si seguía vigente y es de este local (si no, la venta igual pasa).
+      if (quoteId) {
+        await tx.quote.updateMany({ where: { id: quoteId, branchId, status: "OPEN" }, data: { status: "SOLD", soldAt: new Date(), salesDocumentId: document.id } });
       }
 
       return { document: toSalesDocumentDTO(updatedDocument), dteRequest: toDteDTO(dte) };

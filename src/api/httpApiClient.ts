@@ -215,9 +215,9 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   createSale(
     branchId: string, sessionId: string, customerId: string | null, docType: DocumentType,
     lines: Omit<SalesLine, "id" | "salesDocumentId">[], payments: Omit<Payment, "id" | "salesDocumentId" | "cashSessionId" | "createdAt">[],
-    discountReason?: string, discountApprovalId?: string,
+    discountReason?: string, discountApprovalId?: string, quoteId?: string,
   ): Promise<{ document: SalesDocument; dteRequest: DTERequest }> {
-    return post("/sales", { branchId, sessionId, customerId, docType, lines, payments, discountReason, discountApprovalId });
+    return post("/sales", { branchId, sessionId, customerId, docType, lines, payments, discountReason, discountApprovalId, quoteId });
   }
   getPosSettings(): Promise<import('@/types').PosSettings> { return get("/settings/pos"); }
   getDiscountApprovers(branchId: string): Promise<import('@/types').DiscountApprover[]> { return get(`/discount-approvers${qs({ branchId })}`); }
@@ -258,6 +258,13 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }> {
     return put(`/purchases/${encodeURIComponent(purchaseInvoiceId)}/due-date`, { dueDate });
   }
+  getQuotes(filters: { branchId?: string; status?: import('@/types').QuoteListStatus; search?: string }): Promise<import('@/types').QuoteSummary[]> {
+    return get(`/quotes${qs({ branchId: filters.branchId, status: filters.status, search: filters.search || undefined })}`);
+  }
+  getQuote(id: string): Promise<import('@/types').Quote> { return get(`/quotes/${encodeURIComponent(id)}`); }
+  createQuote(input: import('@/types').QuoteInput): Promise<{ id: string; number: number; total: number }> { return post("/quotes", input); }
+  updateQuote(id: string, input: import('@/types').QuoteInput): Promise<{ id: string; number: number; total: number }> { return put(`/quotes/${encodeURIComponent(id)}`, input); }
+  cancelQuote(id: string): Promise<{ id: string }> { return post(`/quotes/${encodeURIComponent(id)}/cancel`, {}); }
   getStockLots(filters: { branchId?: string; status?: import('@/types').StockLotStatus; days?: number }): Promise<import('@/types').StockLot[]> {
     return get(`/stock-lots${qs({ branchId: filters.branchId, status: filters.status, days: filters.days === undefined ? undefined : String(filters.days) })}`);
   }
