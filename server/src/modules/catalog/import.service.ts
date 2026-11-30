@@ -22,7 +22,12 @@ export type ImportRow = {
   /** Stock que queda en el local elegido (fija el valor, no suma). */
   stock?: number;
   minStock?: number;
+  /** Meses de garantía del producto (0 = sin garantía). */
+  warrantyMonths?: number;
 };
+
+/** "12 meses", "1 mes" o "sin garantía". */
+const months = (n: number | null | undefined) => (!n ? "sin garantía" : n === 1 ? "1 mes" : `${n} meses`);
 
 export type ImportInput = {
   dryRun: boolean;
@@ -108,6 +113,9 @@ export class CatalogImportService {
       for (const [label, value] of [["precio", row.price], ["costo", row.cost], ["stock", row.stock], ["stock mínimo", row.minStock]] as const) {
         if (value != null && (!Number.isFinite(value) || value < 0)) return fail(`El ${label} debe ser un número de 0 o más`);
       }
+      if (row.warrantyMonths != null && (!Number.isInteger(row.warrantyMonths) || row.warrantyMonths < 0 || row.warrantyMonths > 120)) {
+        return fail("La garantía va en meses enteros, de 0 (sin garantía) a 120");
+      }
       if (name.length > 200 || clean(row.variantName).length > 100 || clean(row.category).length > 100) return fail("Hay un texto demasiado largo (nombre hasta 200 caracteres)");
       if (sku.length > 64 || barcode.length > 64 || clean(row.unit).length > 10) return fail("SKU o código de barras demasiado largo");
 
@@ -129,6 +137,7 @@ export class CatalogImportService {
         if (row.price == null) messages.push("Sin precio: no se podrá vender hasta ponerle uno");
         else messages.push(`precio ${clp(row.price)}`);
         if (row.stock != null) messages.push(`stock ${qty.format(row.stock)}`);
+        if (row.warrantyMonths) messages.push(`garantía ${months(row.warrantyMonths)}`);
         return { row, sku: sku || "(se genera)", action: "create", messages };
       }
       if (!input.updateExisting) return { row, sku: existing.sku, action: "unchanged", messages: ["Ya existe; no se actualiza"], existing };
@@ -142,6 +151,9 @@ export class CatalogImportService {
       }
       const unit = clean(row.unit).toUpperCase();
       if (unit && unit !== existing.unit) messages.push(`unidad ${existing.unit} → ${unit}`);
+      if (row.warrantyMonths != null && (row.warrantyMonths || null) !== (existing.product.warrantyMonths ?? null)) {
+        messages.push(`garantía ${months(existing.product.warrantyMonths)} → ${months(row.warrantyMonths)}`);
+      }
       if (barcode && barcode !== existing.barcode) messages.push(`código de barras ${existing.barcode ?? "(ninguno)"} → ${barcode}`);
       const currentPrice = existing.prices[0] ? Number(existing.prices[0].price) : null;
       if (row.price != null && Math.round(row.price) !== currentPrice) messages.push(`precio ${currentPrice == null ? "(sin precio)" : clp(currentPrice)} → ${clp(row.price)}`);
@@ -174,7 +186,7 @@ export class CatalogImportService {
       const variantName = clean(row.variantName), unit = clean(row.unit).toUpperCase();
       let variantId: string;
       if (p.action === "create") {
-        const product = await tx.product.create({ data: { name, categoryId: category ? await categoryId(category) : null } });
+        const product = await tx.product.create({ data: { name, categoryId: category ? await categoryId(category) : null, warrantyMonths: row.warrantyMonths || null } });
         const group = await tx.variantGroup.create({ data: { name: "Única" } });
         const sku = clean(row.sku) || `SKU-${randomUUID().slice(0, 8).toUpperCase()}`;
         const variant = await tx.variant.create({
@@ -192,6 +204,9 @@ export class CatalogImportService {
         if (name && name !== existing.product.name) productData.name = name;
         if (category && category.toLowerCase() !== (existing.product.category?.name ?? "").toLowerCase()) {
           productData.category = { connect: { id: await categoryId(category) } };
+        }
+        if (row.warrantyMonths != null && (row.warrantyMonths || null) !== (existing.product.warrantyMonths ?? null)) {
+          productData.warrantyMonths = row.warrantyMonths || null;
         }
         if (Object.keys(productData).length) await tx.product.update({ where: { id: existing.productId }, data: productData });
         const variantData: Prisma.VariantUpdateInput = {};

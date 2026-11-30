@@ -12,11 +12,12 @@ export const IMPORT_FIELDS = [
   { key: "cost", label: "Costo neto", synonyms: ["costo", "costo neto", "precio costo", "costo unitario", "precio compra", "precio de compra", "costo sin iva"] },
   { key: "stock", label: "Stock", synonyms: ["stock", "cantidad", "existencia", "existencias", "saldo", "inventario", "stock actual"] },
   { key: "minStock", label: "Stock mínimo", synonyms: ["stock minimo", "minimo", "stock min", "min"] },
+  { key: "warrantyMonths", label: "Garantía (meses)", synonyms: ["garantia", "garantia meses", "meses garantia", "meses de garantia", "warranty"] },
 ] as const;
 
 export type ImportField = (typeof IMPORT_FIELDS)[number]["key"];
 export type ColumnMap = Record<ImportField, number>;
-const NUMERIC: ImportField[] = ["price", "cost", "stock", "minStock"];
+const NUMERIC: ImportField[] = ["price", "cost", "stock", "minStock", "warrantyMonths"];
 
 export const normalizeHeader = (value: unknown) =>
   String(value ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
@@ -122,6 +123,6 @@ export function buildRows(rows: unknown[][], headerRow: number, map: ColumnMap, 
 /** Encabezados y filas de ejemplo de la plantilla descargable. */
 export const TEMPLATE_ROWS: (string | number)[][] = [
   IMPORT_FIELDS.map((f) => f.label),
-  ["ARR-001", "7801234567890", "Arroz grado 1 1 kg", "", "Abarrotes", "UN", 1490, 950, 24, 6],
-  ["AUD-BT-01", "", "Audífonos Bluetooth", "Negro", "Audio", "UN", 19990, 11000, 5, 1],
+  ["ARR-001", "7801234567890", "Arroz grado 1 1 kg", "", "Abarrotes", "UN", 1490, 950, 24, 6, ""],
+  ["AUD-BT-01", "", "Audífonos Bluetooth", "Negro", "Audio", "UN", 19990, 11000, 5, 1, 6],
 ];

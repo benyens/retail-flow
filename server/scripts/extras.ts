@@ -756,6 +756,22 @@ try {
     assert.deepEqual((await req(cashier.token, 'GET', `/warranties/search?q=${encodeURIComponent(dotted)}`) as Found[])[0]!.claims.map((c) => c.status), ['DELIVERED']); checks++;
     assert.equal(await app.prisma.auditLog.count({ where: { entityType: 'WarrantyClaim', entityId: claim.id } }), 4); checks++;
     await req(cashier.token, 'POST', `/cash-sessions/${csW.id}/close`, { declaredCash: 2 * 199990 });
+    // La garantía también se carga desde Excel: nueva, cambiada, quitada (0) y valores inválidos.
+    const imp = await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: A.id, dryRun: true, rows: [
+      { row: 2, sku: `${run}-W2`, name: `${run} Tablet`, price: 99990, warrantyMonths: 6 },
+      { row: 3, sku: `${run}-W1`, warrantyMonths: 24 },
+      { row: 4, sku: `${run}-W3`, name: `${run} Mouse`, price: 5990, warrantyMonths: 1.5 },
+      { row: 5, sku: `${run}-W4`, name: `${run} Teclado`, price: 5990, warrantyMonths: 121 },
+    ] }) as { rows: { row: number; action: string; messages: string[] }[] };
+    assert.deepEqual(imp.rows.map((r) => r.action), ['create', 'update', 'error', 'error']); checks++;
+    assert.equal(imp.rows[0]!.messages.includes('garantía 6 meses') && imp.rows[1]!.messages.includes('garantía 12 meses → 24 meses'), true); checks++;
+    await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: A.id, dryRun: false, rows: [
+      { row: 2, sku: `${run}-W2`, name: `${run} Tablet`, price: 99990, warrantyMonths: 6 },
+      { row: 3, sku: `${run}-W1`, warrantyMonths: 0 },
+    ] });
+    const tablet = await app.prisma.variant.findUniqueOrThrow({ where: { sku: `${run}-W2` }, include: { product: true } });
+    const celular = await app.prisma.product.findUniqueOrThrow({ where: { id: vw.productId } });
+    assert.deepEqual([tablet.product.warrantyMonths, celular.warrantyMonths], [6, null]); checks++;
   }
 
   console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías).`);

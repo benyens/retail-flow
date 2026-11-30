@@ -781,6 +781,8 @@ export interface CatalogImportRow {
   /** Stock en el local elegido: fija el valor, no suma. */
   stock?: number;
   minStock?: number;
+  /** Meses de garantía (0 = sin garantía). */
+  warrantyMonths?: number;
 }
 
 export interface CatalogImportInput {

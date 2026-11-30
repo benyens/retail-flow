@@ -14,7 +14,7 @@ const importSchema = z.object({
   rows: z.array(z.object({
     row: z.number().int().positive(),
     sku: text, barcode: text, name: text, variantName: text, category: text, unit: text,
-    price: num, cost: num, stock: num, minStock: num,
+    price: num, cost: num, stock: num, minStock: num, warrantyMonths: num,
   })).min(1).max(500, "Máximo 500 filas por envío"),
 });
 
