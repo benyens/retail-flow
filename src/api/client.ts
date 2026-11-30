@@ -235,6 +235,9 @@ export interface ApiClient {
   paySupplier(purchaseInvoiceId: string, input: { amount: number; method: import('@/types').SupplierPaymentMethod; paidAt?: string; notes?: string; sessionId?: string }): Promise<{ id: string; paidAmount: number; pending: number }>;
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }>;
 
+  /** Ventas por hora y día de la semana, y desempeño por cajero/a (ADMIN/MANAGER). */
+  getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns>;
+
   // Promociones
   /** Las vigentes hoy en el local (para la caja). */
   getActivePromotions(branchId: string): Promise<import('@/types').ActivePromotion[]>;

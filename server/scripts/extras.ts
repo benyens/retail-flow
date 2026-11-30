@@ -516,7 +516,23 @@ try {
   const sumP = await req(cashier.token, 'GET', `/cash-sessions/${csP.id}/summary`);
   await req(cashier.token, 'POST', `/cash-sessions/${csP.id}/close`, { declaredCash: sumP.expectedCash });
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones).`);
+  // ---------------- Ventas por hora y cajero ----------------
+  const pat = await req(admin.token, 'GET', `/reports/sales-patterns?branchId=${A.id}&from=${chileToday}&to=${chileToday}`);
+  const nowHour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Santiago', hour: '2-digit', hourCycle: 'h23' }).format(new Date()));
+  const nowDow = ((new Date(`${chileToday}T12:00:00Z`).getUTCDay() + 6) % 7) + 1;                  // ISO: lunes = 1
+  assert.equal(pat.byHour.length, 24); assert.equal(pat.byWeekday.length, 7); checks += 2;
+  assert.equal(pat.heatmap.some((c: { dow: number; hour: number; tickets: number }) => c.dow === nowDow && c.hour >= nowHour - 1 && c.tickets > 0), true); checks++;
+  assert.equal(pat.totals.tickets, pat.byHour.reduce((s: number, h: { tickets: number }) => s + h.tickets, 0)); checks++;
+  const cashierRow = pat.cashiers.find((c: { userId: string }) => c.userId === cashier.user.id);
+  // Del cajero en A: las dos ventas con la promo 2x1 (1.000 + lo que pagó con el tope) cuentan como boletas.
+  assert.equal(cashierRow.tickets >= 2, true); assert.equal(cashierRow.promoDiscounts >= 2000, true); checks += 2;
+  assert.equal(cashierRow.discounts >= Math.ceil(2000 * capP / 100), true); checks++;                // el extra sobre la promo
+  assert.equal(cashierRow.closings >= 1, true); checks++;
+  await req(cashier.token, 'GET', `/reports/sales-patterns?branchId=${A.id}&from=${chileToday}&to=${chileToday}`, undefined, 403);
+  await req(mgrB.token, 'GET', `/reports/sales-patterns?branchId=${A.id}&from=${chileToday}&to=${chileToday}`, undefined, 403);
+  await req(admin.token, 'GET', `/reports/sales-patterns?branchId=${A.id}&from=${chileToday}&to=2020-01-01`, undefined, 422);
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

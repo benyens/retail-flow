@@ -258,6 +258,9 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }> {
     return put(`/purchases/${encodeURIComponent(purchaseInvoiceId)}/due-date`, { dueDate });
   }
+  getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns> {
+    return get(`/reports/sales-patterns${qs({ branchId: filters.branchId, from: filters.from, to: filters.to })}`);
+  }
   getActivePromotions(branchId: string): Promise<import('@/types').ActivePromotion[]> { return get(`/promotions/active${qs({ branchId })}`); }
   getPromotions(): Promise<import('@/types').Promotion[]> { return get("/promotions"); }
   createPromotion(input: import('@/types').PromotionInput): Promise<{ id: string }> { return post("/promotions", input); }

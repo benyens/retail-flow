@@ -833,6 +833,39 @@ export interface ReorderReport {
   groups: ReorderGroup[];
 }
 
+// ============ Ventas por hora y cajero ============
+
+export interface SalesPatternCashier {
+  userId: string;
+  name: string;
+  role: UserRole;
+  tickets: number;
+  sales: number;
+  average: number;
+  /** Descuentos manuales (sin promociones). */
+  discounts: number;
+  promoDiscounts: number;
+  refunds: number;
+  refundsTotal: number;
+  /** Ventas que hizo y después se anularon. */
+  voided: number;
+  /** Cierres de caja de sesiones que abrió, con la suma de diferencias y de faltantes. */
+  closings: number;
+  cashDifference: number;
+  cashMissing: number;
+}
+
+export interface SalesPatterns {
+  from: string;
+  to: string;
+  totals: { tickets: number; sales: number; average: number };
+  /** dow ISO (1 = lunes … 7 = domingo) × hora 0–23, horario de Chile. */
+  heatmap: { dow: number; hour: number; tickets: number; sales: number }[];
+  byHour: { hour: number; tickets: number; sales: number }[];
+  byWeekday: { dow: number; tickets: number; sales: number }[];
+  cashiers: SalesPatternCashier[];
+}
+
 // ============ Promociones ============
 
 export type PromotionType = 'BUY_X_PAY_Y' | 'X_FOR_PRICE' | 'PERCENT_OFF';

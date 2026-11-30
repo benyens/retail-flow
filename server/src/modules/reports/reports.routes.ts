@@ -2,6 +2,7 @@ import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { ReportService } from "./report.service.js";
 import { ReorderService } from "./reorder.service.js";
+import { PatternsService } from "./patterns.service.js";
 import { AuditService } from "./audit.service.js";
 
 const dailySalesQuerySchema = z.object({
@@ -54,6 +55,19 @@ export async function reportsRoutes(fastify: FastifyInstance) {
     if (!parsed.success) return reply.status(422).send({ error: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
     const { branchId, from, to, groupBy } = parsed.data;
     return reportService.getProfitReport(branchId ? [branchId] : request.user.branchIds, from, to, groupBy);
+  });
+
+  // Ventas por hora y día de la semana, y desempeño por cajero/a.
+  const patterns = new PatternsService(fastify.prisma);
+  fastify.get('/api/v1/reports/sales-patterns', { preHandler: [fastify.authenticate, fastify.authorize(['ADMIN', 'MANAGER'])] }, async (request, reply) => {
+    const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Formato esperado: YYYY-MM-DD');
+    const parsed = z.object({ branchId: z.string().min(1).optional(), from: day, to: day })
+      .refine(q => q.from <= q.to, 'La fecha inicial debe ser anterior a la final')
+      .refine(q => (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 <= 366, 'El período máximo es de un año')
+      .safeParse(request.query);
+    if (!parsed.success) return reply.status(422).send({ error: 'VALIDATION_ERROR', message: parsed.error.issues[0]?.message });
+    const { branchId, from, to } = parsed.data;
+    return patterns.report(branchId ? [branchId] : request.user.branchIds, from, to);
   });
 
   // Pedido sugerido: qué comprar para cubrir `coverDays` días al ritmo de los últimos `days`.

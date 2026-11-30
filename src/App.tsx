@@ -45,6 +45,7 @@ const ExpensesPage = lazy(() => import("@/modules/admin/pages/ExpensesPage"));
 const ExpiryPage = lazy(() => import("@/modules/admin/pages/ExpiryPage"));
 const BulkPricePage = lazy(() => import("@/modules/admin/pages/BulkPricePage"));
 const PromotionsPage = lazy(() => import("@/modules/admin/pages/PromotionsPage"));
+const SalesPatternsPage = lazy(() => import("@/modules/admin/pages/SalesPatternsPage"));
 const LabelsPrintPage = lazy(() => import("@/pages/LabelsPrintPage"));
 
 const queryClient = new QueryClient();
@@ -156,6 +157,7 @@ function AppRoutes() {
         <Route path="admin/ganancia" element={<ProfitPage />} />
         <Route path="admin/gastos" element={<ExpensesPage />} />
         <Route path="admin/cierres" element={<CashClosingsPage />} />
+        <Route path="admin/horarios" element={<SalesPatternsPage />} />
         </Route>
         <Route element={<AdminRoute onlyAdmin />}>
           <Route path="admin/audit" element={<AuditPage />} />
