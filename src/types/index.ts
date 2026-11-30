@@ -649,6 +649,9 @@ export interface CashSessionSummary {
   totalCardSales: number;
   /** Cantidad de pagos con tarjeta (para comparar con los vouchers). */
   totalCardCount?: number;
+  /** Abonos de fiado cobrados con tarjeta en esta caja: pasan por la máquina pero no son ventas. */
+  totalCardAbonos?: number;
+  cardAbonoCount?: number;
   totalTransferSales: number;
   totalOtherSales: number;
   /** Vendido fiado en la sesión (menos lo devuelto a la cuenta). */

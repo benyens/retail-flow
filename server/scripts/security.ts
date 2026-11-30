@@ -48,6 +48,35 @@ try {
   await req(cashier.token, 'POST', `/cash-sessions/${session.id}/close`, { declaredCash: 1000 }, 403);
   const variant = await req(admin.token, 'POST', '/products/quick', { mode: 'NEW_PRODUCT', productName: run, sku: run, salePrice: 1190 }, 201);
   const normal = (await req(admin.token, 'GET', '/price-lists')).find((p: { type: string }) => p.type === 'NORMAL');
+
+  // Cuerpos con demasiados elementos se rechazan antes de validar (zod 3 armaba un error por
+  // elemento: 1 MB de `{}` llegaba a ~450 MB de memoria y podía botar la API).
+  const heapBefore = process.memoryUsage().heapUsed;
+  const huge = await app.inject({ method: 'POST', url: '/api/v1/sales', headers: { authorization: `Bearer ${cashier.token}` },
+    payload: { branchId: a.id, sessionId: session.id, customerId: null, docType: 'BOLETA', payments: [], lines: Array.from({ length: 300_000 }, () => ({})) } });
+  assert.equal(huge.statusCode, 413);
+  assert.ok(process.memoryUsage().heapUsed - heapBefore < 150_000_000, 'el rechazo no debe armar errores por elemento');
+  const many = (n: number) => Object.fromEntries(Array.from({ length: n }, (_, i) => [`k${i}`, 1]));
+  let deep: unknown = 1; for (let i = 0; i < 20; i++) deep = [deep];
+  for (const payload of [{ lines: Array(5001).fill(0) }, { count: many(201) }, { notes: deep }]) {
+    const r = await app.inject({ method: 'POST', url: `/api/v1/cash-sessions/${session.id}/close`, headers: { authorization: `Bearer ${admin.token}` }, payload });
+    assert.equal(r.statusCode, 413);
+  }
+  // Lo legítimo sigue pasando: 3000 precios en bloque llegan a la validación de la ruta (422 por datos), no al límite.
+  const bulk = await app.inject({ method: 'POST', url: '/api/v1/variant-prices/bulk', headers: { authorization: `Bearer ${manager.token}` },
+    payload: { priceListId: normal.id, changes: Array.from({ length: 3000 }, () => ({ variantId: variant.id, from: 1190, price: 0 })) } });
+  assert.equal(bulk.statusCode, 422);
+  await req(admin.token, 'POST', '/sales', { branchId: a.id, sessionId: session.id, customerId: null, docType: 'BOLETA',
+    payments: [{ method: 'CASH', amount: 1 }], lines: Array.from({ length: 501 }, () => ({ variantId: variant.id, variantGroupId: 'x', quantity: 1, unitPrice: 1, priceSource: 'NORMAL', subtotal: 1 })) }, 422);
+  assertions += 6;
+
+  // El costo de compra no llega al cajero (el encargado sí lo ve).
+  await req(admin.token, 'PATCH', `/variants/${variant.id}`, { lastPurchaseCost: 700 });
+  const asCashier = await req(cashier.token, 'GET', `/variants?branchId=${a.id}`) as Record<string, unknown>[];
+  assert.equal(asCashier.some((v) => 'lastPurchaseCost' in v), false);
+  assert.equal((await req(cashier.token, 'GET', `/variants/search?q=${encodeURIComponent(run)}`) as Record<string, unknown>[]).some((v) => 'lastPurchaseCost' in v), false);
+  assert.equal((await req(manager.token, 'GET', `/variants?branchId=${a.id}`) as { id: string; lastPurchaseCost?: number }[]).find((v) => v.id === variant.id)?.lastPurchaseCost, 700);
+  assertions += 3;
   await req(cashier.token, 'PUT', '/variant-prices', { variantId: variant.id, priceListId: normal.id, price: 1 }, 403);
   await req(manager.token, 'PUT', '/variant-prices', { variantId: variant.id, priceListId: normal.id, price: 1190 });
   const supplier = await app.prisma.supplier.findFirstOrThrow();

@@ -15,7 +15,7 @@ const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD
 const supplierMethod = z.enum(["CASH", "CARD", "TRANSFER", "CHECK", "OTHER"]);
 const createPurchaseSchema = z.object({
   branchId: z.string().min(1), supplierId: z.string().min(1), invoiceNumber: z.string().trim().min(1),
-  invoiceDate: z.string().min(1).refine(v => !isNaN(new Date(v).getTime()), "Fecha inválida"), notes: z.string().optional().default(""), lines: z.array(purchaseLineSchema).min(1),
+  invoiceDate: z.string().min(1).refine(v => !isNaN(new Date(v).getTime()), "Fecha inválida"), notes: z.string().optional().default(""), lines: z.array(purchaseLineSchema).min(1).max(1000, "Máximo 1000 líneas por factura"),
   payment: z.object({ paid: z.boolean().optional(), dueDate: day.nullable().optional(), method: supplierMethod.optional() }).optional(),
 });
 const payableQuery = z.object({ branchId: z.string().min(1).optional(), status: z.enum(["pending", "overdue", "all"]).default("pending"), supplierId: z.string().min(1).optional() });

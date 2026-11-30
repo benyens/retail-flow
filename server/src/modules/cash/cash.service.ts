@@ -149,14 +149,27 @@ export class CashService {
     });
   }
 
-  /** Cobrado con tarjeta en la sesión (ventas − devoluciones a tarjeta, solo documentos emitidos) y pagos con tarjeta. */
+  /**
+   * Cobrado con tarjeta en la sesión: ventas − devoluciones a tarjeta (solo documentos
+   * emitidos) más los abonos de fiado con tarjeta recibidos en esta caja, que también pasan
+   * por la máquina. `payments` cuenta los vouchers (ventas y abonos).
+   */
   private async cardTotals(db: PrismaClient | Prisma.TransactionClient, sessionId: string) {
     const [row] = await db.$queryRaw<{ total: Prisma.Decimal | null; payments: bigint }[]>`
       SELECT SUM(CASE WHEN d."docType" = 'CREDIT_NOTE' THEN -p.amount ELSE p.amount END) AS total,
              COUNT(*) FILTER (WHERE d."docType" <> 'CREDIT_NOTE') AS payments
       FROM payments p JOIN sales_documents d ON d.id = p."salesDocumentId"
       WHERE d."cashSessionId" = ${sessionId} AND d.status = 'ISSUED' AND p.method = 'CARD'`;
-    return { total: Number(row?.total ?? 0), payments: Number(row?.payments ?? 0) };
+    const abonos = await this.cardAbonos(db, sessionId);
+    return { total: Number(row?.total ?? 0) + abonos.total, payments: Number(row?.payments ?? 0) + abonos.count };
+  }
+
+  /** Abonos de fiado con tarjeta recibidos en la sesión (las entradas guardan el abono en negativo). */
+  private async cardAbonos(db: PrismaClient | Prisma.TransactionClient, sessionId: string) {
+    const [row] = await db.$queryRaw<{ total: Prisma.Decimal | null; count: bigint }[]>`
+      SELECT SUM(-amount) AS total, COUNT(*) AS count FROM customer_account_entries
+      WHERE "cashSessionId" = ${sessionId} AND type = 'PAYMENT' AND method = 'CARD'`;
+    return { total: Number(row?.total ?? 0), count: Number(row?.count ?? 0) };
   }
 
   async getSessionSummary(sessionId: string) {
@@ -169,6 +182,7 @@ export class CashService {
       include: { payments: true },
     });
     const movements = await this.prisma.cashMovement.findMany({ where: { cashSessionId: sessionId }, orderBy: { createdAt: "asc" } });
+    const abonos = await this.cardAbonos(this.prisma, sessionId);
 
     const byPaymentMethod = Object.fromEntries(PAYMENT_METHODS.map((m) => [m, 0])) as Record<string, number>;
     const byDocType = Object.fromEntries(DOC_TYPES.map((t) => [t, 0])) as Record<string, number>;
@@ -188,6 +202,7 @@ export class CashService {
       registerName: session.cashRegister.name, branchName: session.cashRegister.branch.name, userName: owner?.name ?? "",
       totalCashSales: byPaymentMethod.CASH ?? 0, totalCardSales: byPaymentMethod.CARD ?? 0,
       totalCardCount: documents.filter((d) => d.docType !== "CREDIT_NOTE").reduce((n, d) => n + d.payments.filter((p) => p.method === "CARD").length, 0),
+      totalCardAbonos: abonos.total, cardAbonoCount: abonos.count,
       totalTransferSales: byPaymentMethod.TRANSFER ?? 0,
       totalOtherSales: (byPaymentMethod.CHECK ?? 0) + (byPaymentMethod.OTHER ?? 0),
       totalAccountSales: byPaymentMethod.ACCOUNT ?? 0,

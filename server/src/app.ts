@@ -50,6 +50,25 @@ function trustProxyHops(): number {
 
 type PrismaLikeError = { code?: string; statusCode?: number; validation?: unknown; message?: string; meta?: { target?: unknown } };
 
+/**
+ * Forma máxima del JSON que acepta la API. Zod 3 valida todos los elementos de un arreglo
+ * aunque tenga `.max()` y guarda un error por cada uno: un cuerpo de 1 MB con cientos de
+ * miles de `{}` armaba ~2 millones de errores (~450 MB de memoria) y podía botar el
+ * servidor. El arreglo legítimo más grande es el de precios en bloque (3000).
+ */
+export const JSON_LIMITS = { arrayItems: 5000, objectKeys: 200, depth: 16 } as const;
+export function oversizedJson(value: unknown, depth = 0): boolean {
+  if (value === null || typeof value !== "object") return false;
+  if (depth >= JSON_LIMITS.depth) return true;
+  if (Array.isArray(value)) {
+    if (value.length > JSON_LIMITS.arrayItems) return true;
+    return value.some((item) => oversizedJson(item, depth + 1));
+  }
+  const keys = Object.keys(value);
+  if (keys.length > JSON_LIMITS.objectKeys) return true;
+  return keys.some((key) => oversizedJson((value as Record<string, unknown>)[key], depth + 1));
+}
+
 export async function buildApp() {
   const hops = trustProxyHops();
   const app = Fastify({ logger: true, trustProxy: (_address: string, hop: number) => hop < hops, bodyLimit: 1024 * 1024 });
@@ -67,6 +86,13 @@ export async function buildApp() {
     // Datos de negocio: que ni el navegador ni proxies intermedios los guarden.
     if (request.url.startsWith("/api/")) reply.header("Cache-Control", "no-store");
     return payload;
+  });
+
+  // Antes de validar cada ruta: cuerpos con demasiados elementos se rechazan de inmediato.
+  app.addHook("preValidation", async (request, reply) => {
+    if (oversizedJson(request.body)) {
+      return reply.status(413).send({ error: "PAYLOAD_TOO_LARGE", message: "La solicitud trae demasiados elementos." });
+    }
   });
 
   // Errores: nunca devolver mensajes internos (Prisma, SQL, stack) al cliente.

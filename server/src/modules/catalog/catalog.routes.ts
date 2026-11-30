@@ -1,4 +1,4 @@
-import type { FastifyInstance } from "fastify";
+import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { CatalogService, CatalogConflictError, CatalogNotFoundError } from "./catalog.service.js";
 
@@ -96,14 +96,17 @@ export async function catalogRoutes(fastify: FastifyInstance) {
     try { await service.deleteVariantGroup(id); return reply.status(204).send(); } catch (err) { return handleError(err, reply, request); }
   });
 
+  // El costo de compra (margen) es información de administración: el cajero no lo recibe.
+  const hideCost = <T extends { lastPurchaseCost?: unknown }>(request: FastifyRequest, rows: T[]) =>
+    request.user.role === "CASHIER" ? rows.map(({ lastPurchaseCost: _cost, ...row }) => row) : rows;
   fastify.get("/api/v1/variants", { preHandler: ro }, async (request) => {
     const { branchId, assortment } = request.query as { branchId?: string; assortment?: string };
-    return service.listVariants(branchId, assortment === "1" || assortment === "true");
+    return hideCost(request, await service.listVariants(branchId, assortment === "1" || assortment === "true"));
   });
   fastify.get("/api/v1/variants/search", { preHandler: ro }, async (request, reply) => {
     const { q } = request.query as { q?: string };
     if (!q || q.length < 1) return reply.status(422).send({ error: "VALIDATION_ERROR", message: "q es requerido" });
-    return service.searchVariants(q);
+    return hideCost(request, await service.searchVariants(q));
   });
   fastify.post("/api/v1/variants", { preHandler: rw }, async (request, reply) => {
     const parsed = variantSchema.safeParse(request.body);

@@ -24,8 +24,8 @@ const createSaleSchema = z.object({
   sessionId: z.string().min(1),
   customerId: z.string().nullable(),
   docType: z.enum(["BOLETA", "FACTURA"]),
-  lines: z.array(saleLineSchema).min(1),
-  payments: z.array(paymentSchema).min(1),
+  lines: z.array(saleLineSchema).min(1).max(500, "Máximo 500 productos por venta"),
+  payments: z.array(paymentSchema).min(1).max(20, "Máximo 20 pagos por venta"),
   discountReason: z.string().trim().max(200).optional(),
   /** Autorización de encargado (POST /discount-approvals) si el cajero supera su tope. */
   discountApprovalId: z.string().min(1).max(64).optional(),
@@ -36,7 +36,7 @@ const voidSaleSchema = z.object({ reason: z.string().min(1) });
 const creditNoteSchema = z.object({
   originalSaleId: z.string().min(1),
   refType: z.enum(["ANULACION_TOTAL", "DEVOLUCION_PARCIAL", "CORRECCION_MONTO"]),
-  lines: z.array(z.object({ variantId: z.string().min(1), quantity: z.number().finite().positive() })).min(1),
+  lines: z.array(z.object({ variantId: z.string().min(1), quantity: z.number().finite().positive() })).min(1).max(500),
   refundMethod: z.enum(["CASH", "CARD", "TRANSFER", "CHECK", "OTHER", "ACCOUNT"]),
 });
 

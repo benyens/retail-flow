@@ -689,6 +689,16 @@ try {
     const sV = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 0 }, 201);
     const closedV = await req(mgrB.token, 'POST', `/cash-sessions/${sV.id}/close`, { declaredCash: 0, cardDeclared: 0 });
     assert.deepEqual([closedV.cardExpected, closedV.cardCount, closedV.cardDifference], [0, 0, 0]); checks++;
+    // Un abono de fiado con tarjeta en la caja también pasa por la máquina: cuenta en lo esperado.
+    const deudor = await req(mgrB.token, 'POST', '/customers', { name: `${run} Deudor tarjeta`, rut: `${run}-DT` }, 201);
+    await req(mgrB.token, 'POST', `/customers/${deudor.id}/account/adjustments`, { branchId: B.id, amount: 6000, notes: 'Deuda de la libreta' }, 201);
+    const sW = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 0 }, 201);
+    await sell(sW.id, 1, [{ method: 'CARD', amount: 5000 }]);
+    await req(mgrB.token, 'POST', `/customers/${deudor.id}/account/payments`, { branchId: B.id, amount: 3000, method: 'CARD', sessionId: sW.id }, 201);
+    const sumW = await req(mgrB.token, 'GET', `/cash-sessions/${sW.id}/summary`);
+    assert.deepEqual([sumW.totalCardSales, sumW.totalCardCount, sumW.totalCardAbonos, sumW.cardAbonoCount, sumW.expectedCash], [5000, 1, 3000, 1, 0]); checks++;
+    const closedW = await req(mgrB.token, 'POST', `/cash-sessions/${sW.id}/close`, { declaredCash: 0, cardDeclared: 8000 });
+    assert.deepEqual([closedW.cardExpected, closedW.cardCount, closedW.cardDifference], [8000, 2, 0]); checks++;
   }
 
   // ---------------- Garantías ----------------

@@ -103,7 +103,10 @@ export default function CashClosePage() {
   const cardTyped = parsePesos(cardStr);
   const cardEntered = cardStr.trim() !== "";
   const cardInvalid = cardEntered && (!Number.isFinite(cardTyped) || cardTyped < 0 || !Number.isInteger(cardTyped));
-  const cardSystem = summary?.totalCardSales ?? 0;
+  // Lo que debería marcar la máquina: ventas con tarjeta más abonos de fiado con tarjeta.
+  const cardAbonos = summary?.totalCardAbonos ?? 0;
+  const cardSystem = (summary?.totalCardSales ?? 0) + cardAbonos;
+  const cardVouchers = (summary?.totalCardCount ?? 0) + (summary?.cardAbonoCount ?? 0);
   const cardDiff = cardEntered && !cardInvalid ? cardTyped - cardSystem : 0;
 
   const handleClose = async () => {
@@ -200,7 +203,7 @@ export default function CashClosePage() {
                   <div className="rounded-md border p-3">
                     <p className="text-xs text-muted-foreground">Cobrado con tarjeta según el sistema</p>
                     <p className="text-lg font-semibold tabular-nums">{formatCurrency(cardSystem)}</p>
-                    <p className="text-xs text-muted-foreground">{summary.totalCardCount ?? 0} {summary.totalCardCount === 1 ? "pago" : "pagos"}</p>
+                    <p className="text-xs text-muted-foreground">{cardVouchers} {cardVouchers === 1 ? "pago" : "pagos"}{cardAbonos ? ` · incluye ${formatCurrency(cardAbonos)} de abonos de fiado` : ""}</p>
                   </div>
                   <div className="space-y-1">
                     <Label htmlFor="card-declared">Total de la máquina</Label>
