@@ -13,7 +13,9 @@ function toCashSessionDTO(s: {
   id: string; cashRegisterId: string; userId: string; openedAt: Date; closedAt: Date | null;
   initialFund: unknown; expectedCash: unknown; declaredCash: unknown; difference: unknown;
   status: string; closingNotes: string | null; openingCount?: unknown; closingCount?: unknown;
+  cardExpected?: unknown; cardCount?: number | null; cardDeclared?: unknown; cardDifference?: unknown;
 }) {
+  const money = (v: unknown) => (v != null ? Number(v) : undefined);
   return {
     id: s.id, cashRegisterId: s.cashRegisterId, userId: s.userId,
     openedAt: s.openedAt.toISOString(), closedAt: s.closedAt ? s.closedAt.toISOString() : undefined,
@@ -23,6 +25,8 @@ function toCashSessionDTO(s: {
     status: s.status, closingNotes: s.closingNotes ?? undefined,
     openingCount: (s.openingCount as Record<string, number> | null) ?? undefined,
     closingCount: (s.closingCount as Record<string, number> | null) ?? undefined,
+    cardExpected: money(s.cardExpected), cardCount: s.cardCount ?? undefined,
+    cardDeclared: money(s.cardDeclared), cardDifference: money(s.cardDifference),
   };
 }
 
@@ -120,19 +124,39 @@ export class CashService {
     return session ? toCashSessionDTO(session) : null;
   }
 
-  async closeSession(sessionId: string, declaredCash: number, notes: string | undefined, performedBy: string, count?: CashCount) {
+  /**
+   * Cierra con el efectivo contado y, si se anotó, el total de la máquina de tarjetas. Lo cobrado con
+   * tarjeta según el sistema se calcula aquí, con la sesión bloqueada, y queda guardado aunque no se
+   * haya anotado la máquina.
+   */
+  async closeSession(sessionId: string, declaredCash: number, notes: string | undefined, performedBy: string, count?: CashCount, cardDeclared?: number) {
     return this.prisma.$transaction(async tx => {
     await tx.$queryRaw`SELECT id FROM cash_sessions WHERE id = ${sessionId} FOR UPDATE`;
     const session = await tx.cashSession.findUniqueOrThrow({ where: { id: sessionId } });
     if (session.status !== "OPEN") throw new CashConflictError("La sesión ya está cerrada");
     const difference = Math.round(declaredCash - Number(session.expectedCash));
+    const card = await this.cardTotals(tx, sessionId);
     const updated = await tx.cashSession.update({
       where: { id: sessionId },
-      data: { status: "CLOSED", closedAt: new Date(), declaredCash, difference, closingNotes: notes, closingCount: storedCount(count) },
+      data: {
+        status: "CLOSED", closedAt: new Date(), declaredCash, difference, closingNotes: notes, closingCount: storedCount(count),
+        cardExpected: card.total, cardCount: card.payments,
+        cardDeclared: cardDeclared ?? null, cardDifference: cardDeclared == null ? null : Math.round(cardDeclared - card.total),
+      },
     });
     await AuditService.log(tx, { userId: performedBy, action: "CLOSE_CASH", entityType: "CashSession", entityId: sessionId, beforeData: toCashSessionDTO(session), afterData: toCashSessionDTO(updated) });
     return toCashSessionDTO(updated);
     });
+  }
+
+  /** Cobrado con tarjeta en la sesión (ventas − devoluciones a tarjeta, solo documentos emitidos) y pagos con tarjeta. */
+  private async cardTotals(db: PrismaClient | Prisma.TransactionClient, sessionId: string) {
+    const [row] = await db.$queryRaw<{ total: Prisma.Decimal | null; payments: bigint }[]>`
+      SELECT SUM(CASE WHEN d."docType" = 'CREDIT_NOTE' THEN -p.amount ELSE p.amount END) AS total,
+             COUNT(*) FILTER (WHERE d."docType" <> 'CREDIT_NOTE') AS payments
+      FROM payments p JOIN sales_documents d ON d.id = p."salesDocumentId"
+      WHERE d."cashSessionId" = ${sessionId} AND d.status = 'ISSUED' AND p.method = 'CARD'`;
+    return { total: Number(row?.total ?? 0), payments: Number(row?.payments ?? 0) };
   }
 
   async getSessionSummary(sessionId: string) {
@@ -163,6 +187,7 @@ export class CashService {
       session: toCashSessionDTO(session), totalSales, totalTransactions: documents.length, byPaymentMethod, byDocType,
       registerName: session.cashRegister.name, branchName: session.cashRegister.branch.name, userName: owner?.name ?? "",
       totalCashSales: byPaymentMethod.CASH ?? 0, totalCardSales: byPaymentMethod.CARD ?? 0,
+      totalCardCount: documents.filter((d) => d.docType !== "CREDIT_NOTE").reduce((n, d) => n + d.payments.filter((p) => p.method === "CARD").length, 0),
       totalTransferSales: byPaymentMethod.TRANSFER ?? 0,
       totalOtherSales: (byPaymentMethod.CHECK ?? 0) + (byPaymentMethod.OTHER ?? 0),
       totalAccountSales: byPaymentMethod.ACCOUNT ?? 0,

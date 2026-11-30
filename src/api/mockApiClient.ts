@@ -269,7 +269,7 @@ export class MockApiClient implements ApiClient {
   }
 
   async getClosedCashSessions(_filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').OpenCashSession[]> { await delay(100); return []; }
-  async closeCashSession(sessionId: string, declaredCash: number, notes?: string): Promise<CashSession> {
+  async closeCashSession(sessionId: string, declaredCash: number, notes?: string, _count?: import('@/types').CashCount, cardDeclared?: number): Promise<CashSession> {
     await delay(300);
     
     const session = mockState.cashSessions.find(s => s.id === sessionId);
@@ -278,6 +278,7 @@ export class MockApiClient implements ApiClient {
 
     session.closedAt = new Date().toISOString();
     session.declaredCash = declaredCash;
+    if (cardDeclared != null) { session.cardExpected = 0; session.cardDeclared = cardDeclared; session.cardDifference = cardDeclared; }
     session.difference = declaredCash - session.expectedCash;
     session.status = 'CLOSED';
     session.closingNotes = notes;

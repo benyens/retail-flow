@@ -11,7 +11,7 @@ import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import CashCounter from "@/components/CashCounter";
 import { formatCurrency, formatDateTime, getCashMovementConceptLabel } from "@/utils/format";
-import { type CountDraft, countTotal, differenceLabel, draftToCount } from "@/utils/cash";
+import { type CountDraft, cardDifferenceLabel, countTotal, differenceLabel, draftToCount } from "@/utils/cash";
 import { parsePesos } from "@/utils/expenses";
 import type { CashSession, CashSessionSummary } from "@/types";
 import { cn } from "@/lib/utils";
@@ -30,6 +30,7 @@ export default function CashClosePage() {
   const [draft, setDraft] = useState<CountDraft>({});
   const [totalStr, setTotalStr] = useState("");
   const [notes, setNotes] = useState("");
+  const [cardStr, setCardStr] = useState("");
   const [loading, setLoading] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [closing, setClosing] = useState(false);
@@ -41,7 +42,7 @@ export default function CashClosePage() {
     if (!canUsePage || !currentSession) return;
     let alive = true;
     setLoading(true);
-    setDraft({}); setTotalStr(""); setNotes("");
+    setDraft({}); setTotalStr(""); setNotes(""); setCardStr("");
     apiClient.getSessionSummary(currentSession.id)
       .then((s) => { if (alive) setSummary(s); })
       .catch(() => toast.error("No se pudo cargar el resumen de caja"))
@@ -65,6 +66,13 @@ export default function CashClosePage() {
               <div className="flex justify-between px-3 py-2"><dt>Contado</dt><dd className="tabular-nums">{formatCurrency(closed.declaredCash ?? 0)}</dd></div>
               <div className={cn("flex justify-between px-3 py-2 font-semibold", diffTone(diff))}><dt>Diferencia</dt><dd className="tabular-nums">{differenceLabel(diff, formatCurrency)}</dd></div>
             </dl>
+            {closed.cardDeclared != null && (
+              <dl className="divide-y rounded-md border">
+                <div className="flex justify-between px-3 py-2"><dt>Tarjetas según el sistema</dt><dd className="tabular-nums">{formatCurrency(closed.cardExpected ?? 0)}</dd></div>
+                <div className="flex justify-between px-3 py-2"><dt>Máquina de tarjetas</dt><dd className="tabular-nums">{formatCurrency(closed.cardDeclared)}</dd></div>
+                <div className={cn("flex justify-between gap-3 px-3 py-2 font-semibold", diffTone(closed.cardDifference ?? 0))}><dt>Tarjetas</dt><dd className="tabular-nums text-right">{cardDifferenceLabel(closed.cardDifference ?? 0, formatCurrency)}</dd></div>
+              </dl>
+            )}
             <div className="flex flex-col gap-2 sm:flex-row">
               <Button asChild className="flex-1"><Link to={`/cierre/${closed.id}`}><Printer className="h-4 w-4 mr-2" aria-hidden="true" />Imprimir cierre</Link></Button>
               <Button variant="outline" className="flex-1" onClick={() => setClosed(null)}>Listo</Button>
@@ -92,12 +100,17 @@ export default function CashClosePage() {
   const totalInvalid = !counting && totalStr.trim() !== "" && !Number.isFinite(typed);
   const expected = summary?.expectedCash ?? 0;
   const diff = declared - expected;
+  const cardTyped = parsePesos(cardStr);
+  const cardEntered = cardStr.trim() !== "";
+  const cardInvalid = cardEntered && (!Number.isFinite(cardTyped) || cardTyped < 0 || !Number.isInteger(cardTyped));
+  const cardSystem = summary?.totalCardSales ?? 0;
+  const cardDiff = cardEntered && !cardInvalid ? cardTyped - cardSystem : 0;
 
   const handleClose = async () => {
     if (!currentSession) return;
     try {
       setClosing(true);
-      const result = await apiClient.closeCashSession(currentSession.id, declared, notes.trim() || undefined, counting ? count : undefined);
+      const result = await apiClient.closeCashSession(currentSession.id, declared, notes.trim() || undefined, counting ? count : undefined, cardEntered && !cardInvalid ? cardTyped : undefined);
       setConfirming(false);
       setSummary(null);
       setCurrentSession(null);
@@ -178,6 +191,37 @@ export default function CashClosePage() {
                 )}
               </section>
 
+              <section className="space-y-3" aria-labelledby="card-close-title">
+                <div>
+                  <h2 id="card-close-title" className="font-semibold">Tarjetas</h2>
+                  <p className="text-xs text-muted-foreground">Saca el cierre o el total del día en la máquina de tarjetas y escríbelo aquí. Si no usas máquina, déjalo vacío.</p>
+                </div>
+                <div className="grid gap-4 md:grid-cols-3 items-end">
+                  <div className="rounded-md border p-3">
+                    <p className="text-xs text-muted-foreground">Cobrado con tarjeta según el sistema</p>
+                    <p className="text-lg font-semibold tabular-nums">{formatCurrency(cardSystem)}</p>
+                    <p className="text-xs text-muted-foreground">{summary.totalCardCount ?? 0} {summary.totalCardCount === 1 ? "pago" : "pagos"}</p>
+                  </div>
+                  <div className="space-y-1">
+                    <Label htmlFor="card-declared">Total de la máquina</Label>
+                    <Input id="card-declared" inputMode="numeric" className="h-10 text-lg tabular-nums" placeholder="Opcional" value={cardStr}
+                      onChange={(e) => setCardStr(e.target.value)} aria-invalid={cardInvalid} aria-describedby="card-close-diff" />
+                    {cardInvalid && <p className="text-xs text-destructive">Monto no válido</p>}
+                  </div>
+                  <div className="rounded-md border p-3" id="card-close-diff">
+                    <p className="text-xs text-muted-foreground">Diferencia (máquina − sistema)</p>
+                    <p className={cn("text-lg font-semibold tabular-nums", cardEntered && !cardInvalid ? diffTone(cardDiff) : "text-muted-foreground")} data-testid="card-difference">
+                      {cardEntered && !cardInvalid ? cardDifferenceLabel(cardDiff, formatCurrency) : "—"}
+                    </p>
+                  </div>
+                </div>
+                {cardEntered && !cardInvalid && Math.round(cardDiff) !== 0 && (
+                  <p className="text-xs text-amber-700 dark:text-amber-400" role="status">
+                    Revisa los vouchers: una venta cobrada con tarjeta pero registrada en efectivo (o al revés), un pago pasado dos veces o una devolución que no se anuló en la máquina. Anótalo en el comentario.
+                  </p>
+                )}
+              </section>
+
               <div className="grid gap-4 md:grid-cols-3 items-end">
                 <div className="rounded-md border p-3">
                   <p className="text-xs text-muted-foreground">Diferencia (contado − esperado)</p>
@@ -187,9 +231,9 @@ export default function CashClosePage() {
                 </div>
                 <div className="space-y-1">
                   <Label htmlFor="close-notes">Comentario (opcional)</Label>
-                  <Input id="close-notes" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={Math.round(diff) !== 0 && entered ? "Ej.: vuelto mal dado a un cliente" : ""} />
+                  <Input id="close-notes" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={Math.round(diff) !== 0 && entered ? "Ej.: vuelto mal dado a un cliente" : cardEntered && Math.round(cardDiff) !== 0 ? "Ej.: venta con tarjeta marcada como efectivo" : ""} />
                 </div>
-                <Button onClick={() => setConfirming(true)} disabled={closing || totalInvalid} className="w-full md:w-auto md:justify-self-end h-10">Cerrar caja</Button>
+                <Button onClick={() => setConfirming(true)} disabled={closing || totalInvalid || cardInvalid} className="w-full md:w-auto md:justify-self-end h-10">Cerrar caja</Button>
               </div>
             </>
           )}
@@ -206,6 +250,9 @@ export default function CashClosePage() {
             <div className="flex justify-between px-3 py-2"><dt>Esperado</dt><dd className="tabular-nums">{formatCurrency(expected)}</dd></div>
             <div className="flex justify-between px-3 py-2"><dt>Contado</dt><dd className="tabular-nums">{formatCurrency(declared)}</dd></div>
             <div className={cn("flex justify-between px-3 py-2 font-semibold", diffTone(diff))}><dt>Diferencia</dt><dd className="tabular-nums">{differenceLabel(diff, formatCurrency)}</dd></div>
+            {cardEntered && !cardInvalid && (
+              <div className={cn("flex justify-between gap-3 px-3 py-2 font-semibold", diffTone(cardDiff))}><dt>Tarjetas</dt><dd className="tabular-nums text-right">{cardDifferenceLabel(cardDiff, formatCurrency)}</dd></div>
+            )}
           </dl>
           {!entered && expected > 0 && <p className="text-sm text-amber-700 dark:text-amber-400">No contaste el efectivo: se registrará $0.</p>}
           <DialogFooter className="gap-2 sm:gap-0">

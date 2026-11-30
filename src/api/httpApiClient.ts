@@ -145,8 +145,8 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   }
   getOpenSessions(branchId: string): Promise<import('@/types').OpenCashSession[]> { return get(`/cash-sessions/open${qs({ branchId })}`); }
   getCurrentSession(cashRegisterId: string): Promise<CashSession | null> { return get<CashSession | null>(`/cash-sessions/current${qs({ cashRegisterId })}`); }
-  closeCashSession(sessionId: string, declaredCash: number, notes?: string, count?: import("@/types").CashCount): Promise<CashSession> {
-    return post<CashSession>(`/cash-sessions/${sessionId}/close`, { declaredCash, notes, ...(count ? { count } : {}) });
+  closeCashSession(sessionId: string, declaredCash: number, notes?: string, count?: import("@/types").CashCount, cardDeclared?: number): Promise<CashSession> {
+    return post<CashSession>(`/cash-sessions/${sessionId}/close`, { declaredCash, notes, ...(count ? { count } : {}), ...(cardDeclared != null ? { cardDeclared } : {}) });
   }
   getSessionSummary(sessionId: string): Promise<CashSessionSummary> { return get<CashSessionSummary>(`/cash-sessions/${sessionId}/summary`); }
 

@@ -6,7 +6,7 @@ import { apiClient } from "@/api";
 import { useApp } from "@/state/AppContext";
 import type { OpenCashSession } from "@/types";
 import { formatCurrency, formatDateTime, getCashMovementConceptLabel } from "@/utils/format";
-import { countRows, differenceLabel } from "@/utils/cash";
+import { cardDifferenceLabel, countRows, differenceLabel } from "@/utils/cash";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent } from "@/components/ui/card";
@@ -32,7 +32,7 @@ export default function CashClosingsPage() {
     queryFn: () => apiClient.getClosedCashSessions({ branchId, from, to }),
     enabled: validRange && (scope === "all" || !!selectedBranch), placeholderData: keepPreviousData,
   });
-  const rows = useMemo(() => (closings.data ?? []).filter((c) => !onlyDiff || Math.round(c.difference ?? 0) !== 0), [closings.data, onlyDiff]);
+  const rows = useMemo(() => (closings.data ?? []).filter((c) => !onlyDiff || Math.round(c.difference ?? 0) !== 0 || Math.round(c.cardDifference ?? 0) !== 0), [closings.data, onlyDiff]);
 
   if (!selectedBranch) return <p className="p-8 text-muted-foreground">Selecciona una sucursal.</p>;
   const all = closings.data ?? [];
@@ -60,8 +60,9 @@ export default function CashClosingsPage() {
         <Filter label="Hasta"><Input type="date" className="w-40 min-w-0" value={to} min={from} onChange={(e) => setTo(e.target.value)} /></Filter>
         <label className="flex items-center gap-2 text-sm h-10"><input type="checkbox" className="h-4 w-4" checked={onlyDiff} onChange={(e) => setOnlyDiff(e.target.checked)} />Solo con diferencia</label>
         <Button variant="outline" disabled={!rows.length} onClick={() => exportCsv(`cierres_${from}_${to}.csv`, [
-          ["Cierre", "Local", "Caja", "Abrió", "Fondo", "Ventas", "Esperado", "Contado", "Diferencia", "Nota"],
-          ...rows.map((c) => [c.closedAt ?? "", c.branchName, c.registerName, c.userName, c.initialFund, c.salesNet, c.expectedCash, c.declaredCash ?? "", c.difference ?? "", c.closingNotes ?? ""]),
+          ["Cierre", "Local", "Caja", "Abrió", "Fondo", "Ventas", "Esperado", "Contado", "Diferencia", "Tarjetas sistema", "Máquina tarjetas", "Diferencia tarjetas", "Nota"],
+          ...rows.map((c) => [c.closedAt ?? "", c.branchName, c.registerName, c.userName, c.initialFund, c.salesNet, c.expectedCash, c.declaredCash ?? "", c.difference ?? "",
+            c.cardExpected ?? "", c.cardDeclared ?? "", c.cardDifference ?? "", c.closingNotes ?? ""]),
         ])}>Exportar CSV</Button>
       </div>
 
@@ -105,7 +106,16 @@ export default function CashClosingsPage() {
                 <td data-label="Contado" className="p-3 text-right tabular-nums">
                   <div><span>{formatCurrency(c.declaredCash ?? 0)}</span>{c.closingCount && <span className="block text-xs text-muted-foreground">con conteo</span>}</div>
                 </td>
-                <td data-label="Diferencia" className={cn("p-3 text-right tabular-nums font-medium", diffTone(c.difference ?? 0))}>{differenceLabel(c.difference ?? 0, formatCurrency)}</td>
+                <td data-label="Diferencia" className="p-3 text-right tabular-nums">
+                  <div>
+                    <span className={cn("font-medium", diffTone(c.difference ?? 0))}>{differenceLabel(c.difference ?? 0, formatCurrency)}</span>
+                    {c.cardDifference != null && (
+                      <span className={cn("block text-xs", Math.round(c.cardDifference) === 0 ? "text-muted-foreground" : diffTone(c.cardDifference))}>
+                        Tarjetas: {Math.round(c.cardDifference) === 0 ? "cuadran" : `${c.cardDifference > 0 ? "+" : "−"}${formatCurrency(Math.abs(c.cardDifference))}`}
+                      </span>
+                    )}
+                  </div>
+                </td>
                 <td data-label="" className="p-3 text-right">
                   <div className="flex justify-end gap-2">
                     <Button size="sm" variant="outline" onClick={() => setDetail(c)}>Ver</Button>
@@ -185,6 +195,19 @@ function DetailDialog({ closing, onClose }: { closing: OpenCashSession | null; o
                 <dt>Diferencia</dt><dd className="tabular-nums">{differenceLabel(s.session.difference ?? 0, formatCurrency)}</dd>
               </div>
             </dl>
+            {s.session.cardExpected != null && (
+              <dl className="divide-y rounded-md border px-3">
+                {line(`Tarjetas según el sistema (${s.session.cardCount ?? 0} ${s.session.cardCount === 1 ? "pago" : "pagos"})`, s.session.cardExpected)}
+                {s.session.cardDeclared != null
+                  ? <>
+                      {line("Máquina de tarjetas", s.session.cardDeclared)}
+                      <div className={cn("flex justify-between gap-3 py-1.5 font-semibold", diffTone(s.session.cardDifference ?? 0))}>
+                        <dt>Tarjetas</dt><dd className="tabular-nums text-right">{cardDifferenceLabel(s.session.cardDifference ?? 0, formatCurrency)}</dd>
+                      </div>
+                    </>
+                  : <p className="py-1.5 text-muted-foreground">No se anotó el total de la máquina.</p>}
+              </dl>
+            )}
             {s.session.closingNotes && <p><span className="text-muted-foreground">Comentario:</span> {s.session.closingNotes}</p>}
             <div className="grid gap-4 sm:grid-cols-2">
               {countTable("Conteo al cerrar", s.session.closingCount)}

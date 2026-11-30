@@ -11,7 +11,11 @@ const countMessage = (amount: number, count?: Partial<Record<string, number>>) =
 });
 const openSessionSchema = z.object({ cashRegisterId: z.string().min(1), initialFund: z.number().finite().nonnegative(), count: cashCount })
   .refine((b) => matchesCount(b.initialFund, b.count), (b) => countMessage(b.initialFund, b.count));
-const closeSessionSchema = z.object({ declaredCash: z.number().finite().nonnegative(), notes: z.string().max(500).optional(), count: cashCount })
+const closeSessionSchema = z.object({
+  declaredCash: z.number().finite().nonnegative(), notes: z.string().max(500).optional(), count: cashCount,
+  /** Total del cierre de la máquina de tarjetas (opcional). */
+  cardDeclared: z.number().int("El total de la máquina va en pesos, sin decimales").min(0).max(1_000_000_000).optional(),
+})
   .refine((b) => matchesCount(b.declaredCash, b.count), (b) => countMessage(b.declaredCash, b.count));
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD)");
 const createMovementSchema = z.object({
@@ -66,7 +70,7 @@ export async function cashRoutes(fastify: FastifyInstance) {
     const parsed = closeSessionSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
     try {
-      const session = await service.closeSession(id, parsed.data.declaredCash, parsed.data.notes, request.user.sub, parsed.data.count);
+      const session = await service.closeSession(id, parsed.data.declaredCash, parsed.data.notes, request.user.sub, parsed.data.count, parsed.data.cardDeclared);
       return reply.status(200).send(session);
     } catch (err) { return handleError(err, reply, request); }
   });

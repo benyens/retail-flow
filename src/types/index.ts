@@ -70,6 +70,14 @@ export interface CashSession {
   /** Conteo por denominación al abrir y cerrar ({"20000": 2, "500": 3}); vacío si se escribió el total. */
   openingCount?: CashCount;
   closingCount?: CashCount;
+  /** Cuadratura de tarjetas (solo cierres desde que existe): cobrado con tarjeta según el sistema (neto de devoluciones). */
+  cardExpected?: number;
+  /** Pagos con tarjeta de la sesión. */
+  cardCount?: number;
+  /** Total del cierre de la máquina de tarjetas, si se anotó. */
+  cardDeclared?: number;
+  /** Máquina − sistema (0 = cuadra). */
+  cardDifference?: number;
 }
 
 /** Cantidad de billetes o monedas por denominación en pesos ("20000", "500"…). */
@@ -630,6 +638,8 @@ export interface CashSessionSummary {
   totalSales: number;
   totalCashSales: number;
   totalCardSales: number;
+  /** Cantidad de pagos con tarjeta (para comparar con los vouchers). */
+  totalCardCount?: number;
   totalTransferSales: number;
   totalOtherSales: number;
   /** Vendido fiado en la sesión (menos lo devuelto a la cuenta). */

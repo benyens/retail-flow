@@ -4,7 +4,7 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Printer } from "lucide-react";
 import { apiClient } from "@/api";
 import { formatCurrency, formatDateTime, getCashMovementConceptLabel } from "@/utils/format";
-import { countRows, differenceLabel } from "@/utils/cash";
+import { cardDifferenceLabel, countRows, differenceLabel } from "@/utils/cash";
 import { Button } from "@/components/ui/button";
 
 const WIDTH_PREF = "receipt_width";
@@ -93,6 +93,14 @@ export default function CashClosePrintPage() {
           {row("Efectivo esperado", formatCurrency(s.expectedCash))}
           {session.declaredCash != null && row("Efectivo contado", formatCurrency(session.declaredCash))}
           {session.difference != null && row("Diferencia", differenceLabel(session.difference, formatCurrency), true)}
+          {session.cardExpected != null && (
+            <>
+              <hr className="my-2 border-dashed border-black" />
+              {row(`Tarjetas sistema (${session.cardCount ?? 0} ${session.cardCount === 1 ? "pago" : "pagos"})`, formatCurrency(session.cardExpected))}
+              {session.cardDeclared != null && row("Máquina de tarjetas", formatCurrency(session.cardDeclared))}
+              {session.cardDifference != null && row("Tarjetas", cardDifferenceLabel(session.cardDifference, formatCurrency), true)}
+            </>
+          )}
           {countBlock("Conteo al cerrar", session.closingCount)}
           {countBlock("Conteo al abrir", session.openingCount)}
           {session.closingNotes && (

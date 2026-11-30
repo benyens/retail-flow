@@ -649,7 +649,44 @@ try {
     await req(mgrB.token, 'POST', `/cash-sessions/${sD.id}/close`, { declaredCash: 19990 });
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento).`);
+  // ---------------- Cuadratura de tarjetas ----------------
+  {
+    await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: B.id, dryRun: false, rows: [{ row: 2, sku: `${run}-T1`, name: `${run} Pendrive`, price: 5000, cost: 2000, stock: 20 }] });
+    const vt = await app.prisma.variant.findUniqueOrThrow({ where: { sku: `${run}-T1` } });
+    const sell = (sessionId: string, quantity: number, payments: { method: string; amount: number }[]) => req(mgrB.token, 'POST', '/sales', {
+      branchId: B.id, sessionId, customerId: null, docType: 'BOLETA', payments,
+      lines: [{ variantId: vt.id, variantGroupId: vt.variantGroupId, quantity, unitPrice: 5000, priceSource: 'NORMAL', discountAmount: 0, subtotal: quantity * 5000 }],
+    }, 201);
+    const sT = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 0 }, 201);
+    const t1 = await sell(sT.id, 2, [{ method: 'CARD', amount: 10000 }]);
+    await sell(sT.id, 1, [{ method: 'CASH', amount: 1000 }, { method: 'CARD', amount: 4000 }]);
+    await sell(sT.id, 1, [{ method: 'CASH', amount: 5000 }]);
+    // Devolución de una unidad de la primera venta a la tarjeta: la máquina también la anula.
+    await req(mgrB.token, 'POST', '/sales/credit-notes', { originalSaleId: t1.document.id, refType: 'DEVOLUCION_PARCIAL', lines: [{ variantId: vt.id, quantity: 1 }], refundMethod: 'CARD' }, 201);
+    const sum = await req(mgrB.token, 'GET', `/cash-sessions/${sT.id}/summary`);
+    assert.deepEqual([sum.totalCardSales, sum.totalCardCount], [9000, 2]); checks++;
+    await req(mgrB.token, 'POST', `/cash-sessions/${sT.id}/close`, { declaredCash: sum.expectedCash, cardDeclared: -1 }, 422);
+    await req(mgrB.token, 'POST', `/cash-sessions/${sT.id}/close`, { declaredCash: sum.expectedCash, cardDeclared: 100.5 }, 422);
+    const closedT = await req(mgrB.token, 'POST', `/cash-sessions/${sT.id}/close`, { declaredCash: sum.expectedCash, cardDeclared: 8500, notes: 'Voucher perdido' });
+    assert.deepEqual([closedT.cardExpected, closedT.cardCount, closedT.cardDeclared, closedT.cardDifference, closedT.difference], [9000, 2, 8500, -500, 0]); checks++;
+    const hist = await req(mgrB.token, 'GET', `/cash-sessions?branchId=${B.id}&from=${chileToday}&to=${chileToday}`) as { id: string; cardExpected?: number; cardDeclared?: number; cardDifference?: number }[];
+    const h = hist.find((x) => x.id === sT.id);
+    assert.deepEqual([h?.cardExpected, h?.cardDeclared, h?.cardDifference], [9000, 8500, -500]); checks++;
+    assert.equal((await req(mgrB.token, 'GET', `/cash-sessions/${sT.id}/summary`)).session.cardDifference, -500); checks++;
+    const closeAudit = await app.prisma.auditLog.findFirst({ where: { action: 'CLOSE_CASH', entityId: sT.id } });
+    assert.equal((closeAudit?.afterData as { cardDifference?: number } | null)?.cardDifference, -500); checks++;
+    // Sin anotar la máquina: queda lo del sistema y la diferencia vacía.
+    const sU = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 0 }, 201);
+    await sell(sU.id, 1, [{ method: 'CARD', amount: 5000 }]);
+    const closedU = await req(mgrB.token, 'POST', `/cash-sessions/${sU.id}/close`, { declaredCash: 0 });
+    assert.deepEqual([closedU.cardExpected, closedU.cardCount, closedU.cardDeclared, closedU.cardDifference], [5000, 1, undefined, undefined]); checks++;
+    // Una caja sin ventas con tarjeta cuadra con la máquina en cero.
+    const sV = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 0 }, 201);
+    const closedV = await req(mgrB.token, 'POST', `/cash-sessions/${sV.id}/close`, { declaredCash: 0, cardDeclared: 0 });
+    assert.deepEqual([closedV.cardExpected, closedV.cardCount, closedV.cardDifference], [0, 0, 0]); checks++;
+  }
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

@@ -25,6 +25,12 @@ export function countRows(count?: CashCount) {
   return CLP_DENOMINATIONS.filter((d) => (count?.[String(d)] ?? 0) > 0).map((d) => ({ value: d, quantity: count![String(d)]!, subtotal: d * count![String(d)]! }));
 }
 
+/** Tarjetas (máquina − sistema): "Cuadra", "La máquina marca $500 más" o "… menos". */
+export function cardDifferenceLabel(diff: number, format: (n: number) => string) {
+  if (Math.round(diff) === 0) return "Cuadra";
+  return diff > 0 ? `La máquina marca ${format(diff)} más` : `La máquina marca ${format(-diff)} menos`;
+}
+
 /** "Cuadra", "Sobran $500" o "Faltan $1.000". */
 export function differenceLabel(diff: number, format: (n: number) => string) {
   if (Math.round(diff) === 0) return "Cuadra";
