@@ -16,6 +16,7 @@ const CONCEPT_LABELS: Record<CashMovement["concept"], string> = {
   BONUS_AGUINALDO: "Bono / aguinaldo",
   REFUND_CUSTOMER: "Devolución a cliente",
   OTHER: "Otro",
+  ACCOUNT_PAYMENT: "Abono de fiado",
 };
 
 export default function CashMovementsPage() {

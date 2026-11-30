@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { AccountConflictError } from "./customer-account.service.js";
 import { z } from "zod";
 import { SaleService, SaleConflictError, InsufficientStockError } from "./sale.service.js";
 
@@ -14,7 +15,7 @@ const saleLineSchema = z.object({
   subtotal: z.number().finite().nonnegative(),
 });
 const paymentSchema = z.object({
-  method: z.enum(["CASH", "CARD", "TRANSFER", "CHECK", "OTHER"]),
+  method: z.enum(["CASH", "CARD", "TRANSFER", "CHECK", "OTHER", "ACCOUNT"]),
   amount: z.number().finite().positive(),
   reference: z.string().optional(),
 });
@@ -34,7 +35,7 @@ const creditNoteSchema = z.object({
   originalSaleId: z.string().min(1),
   refType: z.enum(["ANULACION_TOTAL", "DEVOLUCION_PARCIAL", "CORRECCION_MONTO"]),
   lines: z.array(z.object({ variantId: z.string().min(1), quantity: z.number().finite().positive() })).min(1),
-  refundMethod: z.enum(["CASH", "CARD", "TRANSFER", "CHECK", "OTHER"]),
+  refundMethod: z.enum(["CASH", "CARD", "TRANSFER", "CHECK", "OTHER", "ACCOUNT"]),
 });
 
 export async function salesRoutes(fastify: FastifyInstance) {
@@ -44,6 +45,7 @@ export async function salesRoutes(fastify: FastifyInstance) {
   function handleError(err: unknown, reply: import("fastify").FastifyReply, request: import("fastify").FastifyRequest) {
     if (err instanceof SaleConflictError) return reply.status(err.statusCode).send({ error: "SALE_CONFLICT", message: err.message });
     if (err instanceof InsufficientStockError) return reply.status(err.statusCode).send({ error: "INSUFFICIENT_STOCK", message: err.message });
+    if (err instanceof AccountConflictError) return reply.status(err.statusCode).send({ error: "ACCOUNT_CONFLICT", message: err.message });
     request.log.error(err);
     return reply.status(500).send({ error: "INTERNAL_ERROR" });
   }

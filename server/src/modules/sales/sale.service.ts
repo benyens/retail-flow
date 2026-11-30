@@ -1,6 +1,7 @@
 import { branchPriceListId } from "../catalog/price-list.js";
 import type { PrismaClient } from "@prisma/client";
 import { AuditService } from "../reports/audit.service.js";
+import { chargeAccount, creditAccount } from "./customer-account.service.js";
 
 export class SaleConflictError extends Error {
   readonly statusCode = 409;
@@ -23,7 +24,7 @@ interface SaleLineInput {
 }
 
 interface PaymentInput {
-  method: "CASH" | "CARD" | "TRANSFER" | "CHECK" | "OTHER";
+  method: "CASH" | "CARD" | "TRANSFER" | "CHECK" | "OTHER" | "ACCOUNT";
   amount: number;
   reference?: string;
 }
@@ -191,6 +192,13 @@ export class SaleService {
 
       if (approval) await tx.discountApproval.update({ where: { id: approval.id }, data: { salesDocumentId: document.id } });
 
+      // Fiado: la parte pagada con ACCOUNT queda como deuda del cliente, dentro del cupo.
+      const accountPaid = payments.filter((p) => p.method === "ACCOUNT").reduce((s, p) => s + p.amount, 0);
+      if (accountPaid > 0) {
+        if (!customerId) throw new SaleConflictError("Para vender fiado elige el cliente");
+        await chargeAccount(tx, { customerId, branchId, amount: accountPaid, salesDocumentId: document.id, createdBy });
+      }
+
       await tx.inventoryMovement.create({
         data: {
           branchId, type: "SALE", referenceId: document.id, referenceType: "SalesDocument", createdBy,
@@ -323,6 +331,11 @@ export class SaleService {
         await tx.cashSession.update({ where: { id: document.cashSessionId }, data: { expectedCash: { decrement: cashPaid } } });
       }
 
+      const accountPaid = payments.filter((p) => p.method === "ACCOUNT").reduce((s, p) => s + Number(p.amount), 0);
+      if (accountPaid > 0 && document.customerId) {
+        await creditAccount(tx, { customerId: document.customerId, branchId: document.branchId, amount: accountPaid, type: "VOID", salesDocumentId: saleId, createdBy: voidedBy, notes: reason });
+      }
+
       const updated = await tx.salesDocument.update({ where: { id: saleId }, data: { status: "VOID_INTERNAL" } });
 
       await AuditService.log(tx, {
@@ -345,7 +358,7 @@ export class SaleService {
     originalSaleId: string,
     refType: "ANULACION_TOTAL" | "DEVOLUCION_PARCIAL" | "CORRECCION_MONTO",
     lines: { variantId: string; quantity: number }[],
-    refundMethod: "CASH" | "CARD" | "TRANSFER" | "CHECK" | "OTHER",
+    refundMethod: "CASH" | "CARD" | "TRANSFER" | "CHECK" | "OTHER" | "ACCOUNT",
     performedBy: string,
   ) {
     return this.prisma.$transaction(async (tx) => {
@@ -355,6 +368,20 @@ export class SaleService {
       const original = await tx.salesDocument.findUniqueOrThrow({ where: { id: originalSaleId } });
       if (original.status !== "ISSUED" || original.docType === 'CREDIT_NOTE') {
         throw new SaleConflictError("Solo se puede emitir una nota de crédito sobre un documento ISSUED");
+      }
+
+      // Lo fiado se devuelve a la cuenta: si no, se le pagaría al cliente algo que no pagó.
+      const originalPayments = await tx.payment.findMany({ where: { salesDocumentId: originalSaleId } });
+      const wasOnAccount = originalPayments.some((p) => p.method === "ACCOUNT");
+      if (wasOnAccount && refundMethod !== "ACCOUNT") {
+        throw new SaleConflictError('Esta venta fue fiada: la devolución se descuenta de la cuenta del cliente (elige "Fiado").');
+      }
+      if (refundMethod === "ACCOUNT") {
+        if (!original.customerId) throw new SaleConflictError("La venta no tiene cliente: devuelve por otro medio");
+        if (!wasOnAccount) {
+          const customer = await tx.customer.findUnique({ where: { id: original.customerId } });
+          if (customer?.creditLimit == null) throw new SaleConflictError("El cliente no tiene fiado: devuelve por otro medio");
+        }
       }
 
       const originalLines = await tx.salesLine.findMany({ where: { salesDocumentId: originalSaleId } });
@@ -420,6 +447,10 @@ export class SaleService {
           lines: { create: inventoryLines },
         },
       });
+
+      if (refundMethod === "ACCOUNT") {
+        await creditAccount(tx, { customerId: original.customerId!, branchId: original.branchId, amount: creditTotal, type: "REFUND", salesDocumentId: creditNote.id, createdBy: performedBy, notes: `Devolución de la venta ${original.folio ?? ""}`.trim() });
+      }
 
       // Solo se ajusta el efectivo esperado si la sesión original sigue
       // abierta -- si ya se cerró, no se puede reabrir su arqueo retroactivamente.

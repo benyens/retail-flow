@@ -98,7 +98,79 @@ try {
   const listed = await req(admin.token, 'GET', '/variant-prices');
   assert.equal(listed.find((x: { id: string; changedAt?: string }) => x.id === priceRow.id)?.changedAt, moved.changedAt.toISOString()); checks++;
 
-  console.log(`EXTRAS OK: ${checks} checks (importación de catálogo, fecha de cambio de precios).`);
+  // ---------------- Fiado / cuenta corriente ----------------
+  const unit = Number((await app.prisma.salesVariantPrice.findUniqueOrThrow({ where: { variantId_priceListId: { variantId: arroz.id, priceListId: list.id } } })).price);
+  await app.prisma.stock.update({ where: { branchId_variantId: { branchId: A.id, variantId: arroz.id } }, data: { quantity: { increment: 100 } } });
+  const register = await app.prisma.cashRegister.create({ data: { branchId: A.id, name: run, code: `${run}-1` } });
+  const register2 = await app.prisma.cashRegister.create({ data: { branchId: A.id, name: run, code: `${run}-2` } });
+  const cs = await req(cashier.token, 'POST', '/cash-sessions', { cashRegisterId: register.id, initialFund: 0 }, 201);
+  const mgrA = await actor('MANAGER', [A.id], 'mgrA');
+  const ms = await req(mgrA.token, 'POST', '/cash-sessions', { cashRegisterId: register2.id, initialFund: 0 }, 201);
+  const customer = await req(cashier.token, 'POST', '/customers', { name: `${run} Vecina`, rut: `${Date.now() % 100000000}-K`, phone: '+56911111111' }, 201);
+  assert.equal(customer.balance, 0); assert.equal(customer.creditLimit, null); checks += 2;
+  const fiado = (sessionId: string, qty: number, account: number, cash = 0, customerId: string | null = customer.id) => ({
+    branchId: A.id, sessionId, customerId, docType: 'BOLETA',
+    lines: [{ variantId: arroz.id, variantGroupId: arroz.variantGroupId, quantity: qty, unitPrice: unit, priceSource: 'NORMAL', discountAmount: 0, subtotal: unit * qty }],
+    payments: [...(account ? [{ method: 'ACCOUNT', amount: account }] : []), ...(cash ? [{ method: 'CASH', amount: cash }] : [])],
+  });
+  await req(cashier.token, 'POST', '/sales', fiado(cs.id, 1, unit), 409);                           // sin fiado habilitado
+  await req(cashier.token, 'PUT', `/customers/${customer.id}/credit`, { creditLimit: 10 * unit }, 403); // el cajero no pone cupos
+  await req(mgrA.token, 'PUT', `/customers/${customer.id}/credit`, { creditLimit: 10 * unit });
+  await req(cashier.token, 'POST', '/sales', fiado(cs.id, 1, unit, 0, null), 409);                  // fiado sin cliente
+  const s1 = await req(cashier.token, 'POST', '/sales', fiado(cs.id, 3, 3 * unit), 201);
+  const s2 = await req(cashier.token, 'POST', '/sales', fiado(cs.id, 2, unit, unit), 201);          // mitad fiado, mitad efectivo
+  let c = (await req(admin.token, 'GET', `/customers/${customer.id}/account`)).customer;
+  assert.equal(c.balance, 4 * unit); checks++;
+  const over = await app.inject({ method: 'POST', url: '/api/v1/sales', headers: { authorization: `Bearer ${cashier.token}` }, payload: fiado(cs.id, 7, 7 * unit) });
+  assert.equal(over.statusCode, 409); assert.match(over.json().message, /cupo/); checks += 2;       // 4 + 7 > 10
+  // Dos ventas a la vez que juntas pasan el cupo: entra una sola.
+  const race = await Promise.all([fiado(cs.id, 4, 4 * unit), fiado(ms.id, 4, 4 * unit)].map((body, i) =>
+    app.inject({ method: 'POST', url: '/api/v1/sales', headers: { authorization: `Bearer ${(i ? mgrA : cashier).token}` }, payload: body })));
+  assert.deepEqual(race.map(r => r.statusCode).sort(), [201, 409]); checks++;
+  c = (await req(admin.token, 'GET', `/customers/${customer.id}/account`)).customer;
+  assert.equal(c.balance, 8 * unit); checks++;
+
+  // Abonos
+  await req(cashier.token, 'POST', `/customers/${customer.id}/account/payments`, { branchId: A.id, amount: 1000, method: 'CASH' }, 409);              // efectivo sin caja
+  await req(cashier.token, 'POST', `/customers/${customer.id}/account/payments`, { branchId: A.id, amount: 1000, method: 'CASH', sessionId: ms.id }, 403); // caja ajena (AccessService)
+  await req(cashier.token, 'POST', `/customers/${customer.id}/account/payments`, { branchId: A.id, amount: 9 * unit, method: 'CASH', sessionId: cs.id }, 409); // más que la deuda
+  await req(mgrB.token, 'POST', `/customers/${customer.id}/account/payments`, { branchId: A.id, amount: 1000, method: 'TRANSFER' }, 403);            // local ajeno
+  const expectedBefore = Number((await app.prisma.cashSession.findUniqueOrThrow({ where: { id: cs.id } })).expectedCash);
+  const pay = await req(cashier.token, 'POST', `/customers/${customer.id}/account/payments`, { branchId: A.id, amount: 2 * unit, method: 'CASH', sessionId: cs.id }, 201);
+  assert.equal(pay.balanceAfter, 6 * unit); checks++;
+  assert.equal(Number((await app.prisma.cashSession.findUniqueOrThrow({ where: { id: cs.id } })).expectedCash), expectedBefore + 2 * unit); checks++;
+  assert.ok(await app.prisma.cashMovement.findFirst({ where: { cashSessionId: cs.id, concept: 'ACCOUNT_PAYMENT', amount: 2 * unit } })); checks++;
+  await req(admin.token, 'POST', `/customers/${customer.id}/account/payments`, { branchId: A.id, amount: unit, method: 'TRANSFER', notes: 'Transferencia BancoEstado' }, 201);
+
+  // Devolución de algo fiado: va a la cuenta, no en efectivo.
+  await req(mgrA.token, 'POST', '/sales/credit-notes', { originalSaleId: s1.document.id, refType: 'DEVOLUCION_PARCIAL', lines: [{ variantId: arroz.id, quantity: 1 }], refundMethod: 'CASH' }, 409);
+  await req(mgrA.token, 'POST', '/sales/credit-notes', { originalSaleId: s1.document.id, refType: 'DEVOLUCION_PARCIAL', lines: [{ variantId: arroz.id, quantity: 1 }], refundMethod: 'ACCOUNT' }, 201);
+  // Anulación de una venta fiada: devuelve lo fiado.
+  await req(mgrA.token, 'POST', `/sales/${s2.document.id}/void`, { reason: 'Error de digitación' });
+  c = (await req(admin.token, 'GET', `/customers/${customer.id}/account`)).customer;
+  assert.equal(c.balance, 6 * unit - unit - unit - unit); checks++;                                // 6 − transf − devolución − anulación
+  // Ajuste (saldo inicial de la libreta)
+  await req(cashier.token, 'POST', `/customers/${customer.id}/account/adjustments`, { branchId: A.id, amount: 5000, notes: 'Saldo libreta' }, 403);
+  await req(mgrA.token, 'POST', `/customers/${customer.id}/account/adjustments`, { branchId: A.id, amount: 5000, notes: 'Saldo libreta' }, 201);
+  const account = await req(cashier.token, 'GET', `/customers/${customer.id}/account`);
+  assert.equal(account.customer.balance, 3 * unit + 5000); checks++;
+  assert.equal(account.entries[0].balanceAfter, account.customer.balance); checks++;               // el último movimiento cuadra
+  assert.deepEqual([...new Set(account.entries.map((e: { type: string }) => e.type))].sort(), ['ADJUSTMENT', 'CHARGE', 'PAYMENT', 'REFUND', 'VOID']); checks++;
+  const charges = account.entries.filter((e: { type: string }) => e.type === 'CHARGE').reduce((s: number, e: { amount: number }) => s + e.amount, 0);
+  assert.equal(charges, 3 * unit + unit + 4 * unit); checks++;
+  const summary = await req(cashier.token, 'GET', `/cash-sessions/${cs.id}/summary`);
+  // s1 (3) + la venta de la carrera si fue en esta caja (4) − la devolución a la cuenta (1); s2 está anulada.
+  assert.equal(summary.totalAccountSales, 3 * unit + 4 * unit * (race[0]!.statusCode === 201 ? 1 : 0) - unit); checks++;
+  const dash = await req(admin.token, 'GET', `/reports/dashboard?branchId=${A.id}`);
+  assert.ok(dash.receivables.total >= account.customer.balance && dash.receivables.customers >= 1); checks++;
+  const customers = await req(cashier.token, 'GET', '/customers');
+  assert.equal(customers.find((x: { id: string; balance: number }) => x.id === customer.id)?.balance, account.customer.balance); checks++;
+  for (const [token, id] of [[cashier.token, cs.id], [mgrA.token, ms.id]] as const) {
+    const sum = await req(token, 'GET', `/cash-sessions/${id}/summary`);
+    await req(token, 'POST', `/cash-sessions/${id}/close`, { declaredCash: sum.expectedCash });
+  }
+
+  console.log(`EXTRAS OK: ${checks} checks (importación de catálogo, fecha de cambio de precios, fiado).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

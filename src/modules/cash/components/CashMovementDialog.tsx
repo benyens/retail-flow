@@ -22,7 +22,8 @@ interface CashMovementDialogProps {
   onCreated: () => void;
 }
 
-const CONCEPT_LABELS: Record<CashMovementConcept, string> = {
+// ACCOUNT_PAYMENT no se elige a mano: lo crea el sistema al recibir un abono de fiado.
+const CONCEPT_LABELS: Record<Exclude<CashMovementConcept, "ACCOUNT_PAYMENT">, string> = {
   WITHDRAW_TO_SAFE: "Retiro a bóveda / caja fuerte",
   PETTY_CASH_EXPENSE: "Gasto de caja chica",
   ADVANCE_EMPLOYEE: "Adelanto a trabajador",
@@ -135,7 +136,7 @@ export function CashMovementDialog({
               value={concept}
               onChange={(e) => setConcept(e.target.value as CashMovementConcept)}
             >
-              {(Object.keys(CONCEPT_LABELS) as CashMovementConcept[]).map((c) => (
+              {(Object.keys(CONCEPT_LABELS) as (keyof typeof CONCEPT_LABELS)[]).map((c) => (
                 <option key={c} value={c}>
                   {CONCEPT_LABELS[c]}
                 </option>

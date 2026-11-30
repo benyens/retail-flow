@@ -167,7 +167,7 @@ export class MockApiClient implements ApiClient {
         (!filters.query || `${d.folio} ${c?.name} ${c?.rut}`.toLowerCase().includes(filters.query.toLowerCase()));
     }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     let grossSales = 0, refunds = 0, transactions = 0;
-    const byPaymentMethod = { CASH: 0, CARD: 0, TRANSFER: 0, CHECK: 0, OTHER: 0 };
+    const byPaymentMethod = { CASH: 0, CARD: 0, TRANSFER: 0, CHECK: 0, OTHER: 0, ACCOUNT: 0 };
     const byDocType = { BOLETA: 0, FACTURA: 0, CREDIT_NOTE: 0 };
     for (const d of documents) {
       if (d.status !== 'ISSUED') continue;
@@ -986,6 +986,42 @@ export class MockApiClient implements ApiClient {
     const newCustomer: Customer = { ...customer, id: generateId() };
     mockState.customers.push(newCustomer);
     return newCustomer;
+  }
+
+  private accountEntries: import('@/types').CustomerAccountEntry[] = [];
+  private moveAccount(customerId: string, branchId: string, type: import('@/types').AccountEntryType, amount: number, extra: Partial<import('@/types').CustomerAccountEntry> = {}) {
+    const customer = mockState.customers.find(c => c.id === customerId);
+    if (!customer) throw new Error('El cliente no existe');
+    customer.balance = (customer.balance ?? 0) + amount;
+    const entry = { id: generateId(), customerId, branchId, branchName: BRANCHES.find(b => b.id === branchId)?.name ?? '', type, amount,
+      balanceAfter: customer.balance, createdAt: new Date().toISOString(), createdByName: 'Modo de prueba', ...extra };
+    this.accountEntries.unshift(entry);
+    return entry;
+  }
+  async getCustomerAccount(customerId: string): Promise<import('@/types').CustomerAccount> {
+    await delay(100);
+    const customer = mockState.customers.find(c => c.id === customerId);
+    if (!customer) throw new Error('El cliente no existe');
+    return { customer: { ...customer, balance: customer.balance ?? 0 }, entries: this.accountEntries.filter(e => e.customerId === customerId) };
+  }
+  async setCustomerCredit(customerId: string, creditLimit: number | null): Promise<Customer> {
+    await delay(100);
+    const customer = mockState.customers.find(c => c.id === customerId);
+    if (!customer) throw new Error('El cliente no existe');
+    customer.creditLimit = creditLimit;
+    return { ...customer };
+  }
+  async registerAccountPayment(customerId: string, input: { branchId: string; amount: number; method: Exclude<import('@/types').PaymentMethod, 'ACCOUNT'>; sessionId?: string; notes?: string }) {
+    await delay(150);
+    const customer = mockState.customers.find(c => c.id === customerId);
+    if (!customer || (customer.balance ?? 0) < input.amount) throw new Error('El abono supera la deuda');
+    const e = this.moveAccount(customerId, input.branchId, 'PAYMENT', -input.amount, { method: input.method, notes: input.notes });
+    return { id: e.id, balanceAfter: e.balanceAfter };
+  }
+  async adjustCustomerAccount(customerId: string, input: { branchId: string; amount: number; notes: string }) {
+    await delay(150);
+    const e = this.moveAccount(customerId, input.branchId, 'ADJUSTMENT', input.amount, { notes: input.notes });
+    return { id: e.id, balanceAfter: e.balanceAfter };
   }
 
   async searchCustomers(query: string): Promise<Customer[]> {

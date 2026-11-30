@@ -55,6 +55,7 @@ import BarcodeScanButton from "@/components/BarcodeScanButton";
 import { PriceEditDialog } from "@/modules/pos/components/PriceEditDialog";
 import DiscountDialog from "@/modules/pos/components/DiscountDialog";
 import ApprovalDialog from "@/modules/pos/components/ApprovalDialog";
+import AccountPaymentDialog from "@/modules/pos/components/AccountPaymentDialog";
 import { codeCandidates } from "@/utils/barcode";
 import { applyDiscounts, cashierExcess, exceedsCashierCap, type DiscountRule } from "@/utils/discounts";
 import type { DiscountApproval } from "@/types";
@@ -223,6 +224,8 @@ export default function POSPage() {
   // Pago / cliente dialogs / cierre / precio
   const [isPaymentOpen, setPaymentOpen] = useState(false);
   const [isCustomerDialogOpen, setCustomerDialogOpen] = useState(false);
+  // Abono de fiado del cliente elegido (dialogo abierto si no es null).
+  const [abonoCustomer, setAbonoCustomer] = useState<Customer | null>(null);
   const [isCustomerEditDialogOpen, setCustomerEditDialogOpen] =
     useState(false);
   const [isCloseDialogOpen, setCloseDialogOpen] = useState(false);
@@ -781,6 +784,15 @@ export default function POSPage() {
 
   // Confirmar pago desde el diálogo
   // antes: draft: { method, amount, reference }
+  /** Deuda de fiado actualizada en la lista y en el cliente elegido, sin recargar todo. */
+  const updateCustomerBalance = (customerId: string, balance: number) => {
+    setCustomers((prev) => prev.map((c) => (c.id === customerId ? { ...c, balance } : c)));
+    setSelectedCustomer((prev) => (prev && prev.id === customerId ? { ...prev, balance } : prev));
+  };
+  const fiado = selectedCustomer && selectedCustomer.creditLimit != null
+    ? { name: selectedCustomer.name, available: Math.max(0, selectedCustomer.creditLimit - (selectedCustomer.balance ?? 0)) }
+    : null;
+
   const handleConfirmPayment = async (draft: PaymentDraft) => {
     setPaymentOpen(false);
 
@@ -858,6 +870,8 @@ export default function POSPage() {
         action: { label: "Comprobante", onClick: () => navigate(`/comprobante/${sale.id}`) },
         duration: 8000,
       });
+      const onAccount = payments.filter((p) => p.method === "ACCOUNT").reduce((s, p) => s + p.amount, 0);
+      if (onAccount > 0 && selectedCustomer) updateCustomerBalance(selectedCustomer.id, (selectedCustomer.balance ?? 0) + onAccount);
       clearCart();
       setMobilePanel("products");
     } catch (e) {
@@ -1208,6 +1222,19 @@ export default function POSPage() {
                 <span>F3 buscar cliente</span>
               </div>
 
+              {selectedCustomer && (selectedCustomer.creditLimit != null || (selectedCustomer.balance ?? 0) !== 0) && (
+                <div className="flex items-center justify-between gap-2 rounded border bg-muted/40 px-2 py-1">
+                  <span className="tabular-nums">
+                    Fiado: debe <strong className={(selectedCustomer.balance ?? 0) > 0 ? "text-destructive" : ""}>{formatCurrency(selectedCustomer.balance ?? 0)}</strong>
+                    {fiado && <> · disponible {formatCurrency(fiado.available)}</>}
+                  </span>
+                  <Button variant="outline" size="sm" className="h-6 px-2 text-[11px]" disabled={(selectedCustomer.balance ?? 0) <= 0}
+                    onClick={() => setAbonoCustomer(selectedCustomer)}>
+                    Abonar
+                  </Button>
+                </div>
+              )}
+
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground flex items-center gap-1">
                   Documento
@@ -1520,7 +1547,18 @@ export default function POSPage() {
         total={cart.total}
         onCancel={() => setPaymentOpen(false)}
         onConfirm={handleConfirmPayment}
+        account={fiado}
       />
+
+      {selectedCashRegister && (
+        <AccountPaymentDialog
+          customer={abonoCustomer}
+          branchId={selectedCashRegister.branchId}
+          sessionId={currentSession?.id}
+          onOpenChange={(o) => { if (!o) setAbonoCustomer(null); }}
+          onDone={(balance) => { if (abonoCustomer) updateCustomerBalance(abonoCustomer.id, balance); setAbonoCustomer(null); }}
+        />
+      )}
 
       {/* Diálogo nuevo cliente */}
       <CustomerDialog

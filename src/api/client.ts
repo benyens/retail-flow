@@ -157,6 +157,14 @@ export interface ApiClient {
   createCustomer(customer: Omit<Customer, 'id'>): Promise<Customer>;
   updateCustomer(id: string, customer: Partial<Customer>): Promise<Customer>;
   searchCustomers(query: string): Promise<Customer[]>;
+  /** Fiado: cuenta corriente del cliente con sus movimientos. */
+  getCustomerAccount(customerId: string): Promise<import('@/types').CustomerAccount>;
+  /** Cupo de fiado (null = sin fiado). ADMIN/MANAGER. */
+  setCustomerCredit(customerId: string, creditLimit: number | null): Promise<Customer>;
+  /** Abono a la deuda. En efectivo exige la caja abierta de quien lo recibe (entra a la caja). */
+  registerAccountPayment(customerId: string, input: { branchId: string; amount: number; method: Exclude<import('@/types').PaymentMethod, 'ACCOUNT'>; sessionId?: string; notes?: string }): Promise<{ id: string; balanceAfter: number }>;
+  /** Ajuste manual (p. ej. saldo inicial de la libreta); positivo sube la deuda. ADMIN/MANAGER. */
+  adjustCustomerAccount(customerId: string, input: { branchId: string; amount: number; notes: string }): Promise<{ id: string; balanceAfter: number }>;
   
   // Sales
   createSale(

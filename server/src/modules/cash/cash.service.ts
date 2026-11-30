@@ -27,7 +27,7 @@ function toCashMovementDTO(m: {
   };
 }
 
-const PAYMENT_METHODS = ["CASH", "CARD", "TRANSFER", "CHECK", "OTHER"] as const;
+const PAYMENT_METHODS = ["CASH", "CARD", "TRANSFER", "CHECK", "OTHER", "ACCOUNT"] as const;
 const DOC_TYPES = ["BOLETA", "FACTURA", "CREDIT_NOTE"] as const;
 
 export class CashConflictError extends Error {
@@ -136,6 +136,7 @@ export class CashService {
       totalCashSales: byPaymentMethod.CASH ?? 0, totalCardSales: byPaymentMethod.CARD ?? 0,
       totalTransferSales: byPaymentMethod.TRANSFER ?? 0,
       totalOtherSales: (byPaymentMethod.CHECK ?? 0) + (byPaymentMethod.OTHER ?? 0),
+      totalAccountSales: byPaymentMethod.ACCOUNT ?? 0,
       movements: movements.map(toCashMovementDTO), expectedCash: Number(session.expectedCash),
     };
   }

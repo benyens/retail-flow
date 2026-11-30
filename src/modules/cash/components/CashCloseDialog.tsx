@@ -133,6 +133,12 @@ export function CashCloseDialog({
                 <span>Otros</span>
                 <span>{formatCurrency(summary.totalOtherSales)}</span>
               </div>
+              {(summary.totalAccountSales ?? 0) !== 0 && (
+                <div className="flex justify-between">
+                  <span>Fiado (no entra a la caja)</span>
+                  <span>{formatCurrency(summary.totalAccountSales ?? 0)}</span>
+                </div>
+              )}
             </div>
 
             {/* Movimientos de caja */}

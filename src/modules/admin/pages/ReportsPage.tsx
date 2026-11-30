@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 const PAGE = 25;
 const types = { BOLETA: 'Boleta', FACTURA: 'Factura', CREDIT_NOTE: 'Nota de crédito' };
 const statuses = { ISSUED: 'Emitido', VOID_INTERNAL: 'Anulado', PENDING_ISSUE: 'Pendiente', REJECTED: 'Rechazado' };
-const methods = { CASH: 'Efectivo', CARD: 'Tarjeta', TRANSFER: 'Transferencia', CHECK: 'Cheque', OTHER: 'Otro' };
+const methods = { CASH: 'Efectivo', CARD: 'Tarjeta', TRANSFER: 'Transferencia', CHECK: 'Cheque', OTHER: 'Otro', ACCOUNT: 'Fiado' };
 export default function ReportsPage() {
   const { selectedBranch } = useApp();
   const [from, setFrom] = useState(localDay());

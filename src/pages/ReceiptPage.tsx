@@ -9,7 +9,7 @@ import { formatCurrency, formatDateTime } from "@/utils/format";
 import { Button } from "@/components/ui/button";
 
 const DOC_LABEL = { BOLETA: "Boleta", FACTURA: "Factura", CREDIT_NOTE: "Nota de crédito" } as const;
-const METHOD_LABEL = { CASH: "Efectivo", CARD: "Tarjeta", TRANSFER: "Transferencia", CHECK: "Cheque", OTHER: "Otro" } as const;
+const METHOD_LABEL = { CASH: "Efectivo", CARD: "Tarjeta", TRANSFER: "Transferencia", CHECK: "Cheque", OTHER: "Otro", ACCOUNT: "Fiado" } as const;
 const STATUS_NOTE = { VOID_INTERNAL: "ANULADA", PENDING_ISSUE: "PENDIENTE", REJECTED: "RECHAZADA", ISSUED: "" } as const;
 const qty = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 3 });
 const WIDTH_PREF = "receipt_width";

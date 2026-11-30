@@ -189,6 +189,14 @@ export class HttpApiClient implements ApiClient {
   createCustomer(customer: Omit<Customer, "id">): Promise<Customer> { return post<Customer>("/customers", customer); }
   updateCustomer(id: string, customer: Partial<Customer>): Promise<Customer> { return patch<Customer>(`/customers/${id}`, customer); }
   searchCustomers(query: string): Promise<Customer[]> { return get<Customer[]>(`/customers/search${qs({ q: query })}`); }
+  getCustomerAccount(customerId: string): Promise<import('@/types').CustomerAccount> { return get(`/customers/${encodeURIComponent(customerId)}/account`); }
+  setCustomerCredit(customerId: string, creditLimit: number | null): Promise<Customer> { return put(`/customers/${encodeURIComponent(customerId)}/credit`, { creditLimit }); }
+  registerAccountPayment(customerId: string, input: { branchId: string; amount: number; method: Exclude<import('@/types').PaymentMethod, 'ACCOUNT'>; sessionId?: string; notes?: string }): Promise<{ id: string; balanceAfter: number }> {
+    return post(`/customers/${encodeURIComponent(customerId)}/account/payments`, input);
+  }
+  adjustCustomerAccount(customerId: string, input: { branchId: string; amount: number; notes: string }): Promise<{ id: string; balanceAfter: number }> {
+    return post(`/customers/${encodeURIComponent(customerId)}/account/adjustments`, input);
+  }
 
   createSale(
     branchId: string, sessionId: string, customerId: string | null, docType: DocumentType,

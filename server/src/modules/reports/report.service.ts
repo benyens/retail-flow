@@ -1,4 +1,5 @@
 import { CashService } from '../cash/cash.service.js';
+import { CustomerAccountService } from '../sales/customer-account.service.js';
 import type { PrismaClient, DocumentType, DocumentStatus, Prisma } from '@prisma/client';
 
 export const chileDay = (date: Date) => new Intl.DateTimeFormat('en-CA', {
@@ -70,7 +71,7 @@ export class ReportService {
       if (t.docType === 'CREDIT_NOTE') { refunds += total; byDocType.CREDIT_NOTE -= total; }
       else { grossSales += total; transactions += t._count._all; byDocType[t.docType] += total; discounts += Number(t._sum.discountTotal ?? 0); }
     }
-    const byPaymentMethod = { CASH: 0, CARD: 0, TRANSFER: 0, CHECK: 0, OTHER: 0 };
+    const byPaymentMethod = { CASH: 0, CARD: 0, TRANSFER: 0, CHECK: 0, OTHER: 0, ACCOUNT: 0 };
     for (const p of paymentsByMethod) byPaymentMethod[p.method] += Number(p._sum.amount ?? 0);
     for (const p of refundsByMethod) byPaymentMethod[p.method] -= Number(p._sum.amount ?? 0);
     return { grossSales, refunds, netSales: grossSales - refunds, transactions, discounts, byPaymentMethod, byDocType, totalDocuments,
@@ -96,7 +97,7 @@ export class ReportService {
     const start = chileDayStart(days[0]!), end = chileDayStart(nextDay(today));
     const issued = { branchId: { in: branchIds }, status: 'ISSUED' as const, createdAt: { gte: start, lt: end } };
 
-    const [docs, top, openSessions, stocks, incomingTransfers] = await Promise.all([
+    const [docs, top, openSessions, stocks, incomingTransfers, receivables] = await Promise.all([
       this.prisma.salesDocument.findMany({ where: issued, select: { createdAt: true, total: true, docType: true } }),
       this.prisma.salesLine.groupBy({
         by: ['variantId'], where: { salesDocument: { ...issued, docType: { not: 'CREDIT_NOTE' } } },
@@ -109,6 +110,8 @@ export class ReportService {
       }),
       // Traslados enviados a estas sucursales que aún no se reciben.
       this.prisma.stockTransfer.count({ where: { toBranchId: { in: branchIds }, status: 'IN_TRANSIT' } }),
+      // Fiado por cobrar (los clientes son de toda la empresa).
+      new CustomerAccountService(this.prisma).receivables(),
     ]);
 
     const byDay = new Map(days.map(d => [d, { day: d, net: 0, transactions: 0 }]));
@@ -138,7 +141,7 @@ export class ReportService {
           quantity: Number(t._sum.quantity ?? 0), total: Number(t._sum.subtotal ?? 0) };
       }),
       openSessions,
-      lowStock: lowStock.slice(0, 10), lowStockCount: lowStock.length, incomingTransfers,
+      lowStock: lowStock.slice(0, 10), lowStockCount: lowStock.length, incomingTransfers, receivables,
     };
   }
 

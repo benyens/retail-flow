@@ -45,6 +45,8 @@ export function CreditNoteDialog({
   const [quantities, setQuantities] = useState<Record<string, string>>({});
   const [refundMethod, setRefundMethod] = useState<PaymentMethod>("CASH");
   const [saving, setSaving] = useState(false);
+  // Venta fiada: la devolución va sí o sí a la cuenta del cliente (el servidor lo exige).
+  const [wasOnAccount, setWasOnAccount] = useState(false);
 
   useEffect(() => {
     if (!open || !saleId) return;
@@ -54,11 +56,15 @@ export function CreditNoteDialog({
     setQuantities({});
     setMode("FULL");
     setRefundMethod("CASH");
+    setWasOnAccount(false);
 
     (async () => {
       try {
-        const { document, lines } = await apiClient.getSaleDetail(saleId);
+        const { document, lines, payments } = await apiClient.getSaleDetail(saleId);
         setDetail({ document, lines });
+        const onAccount = payments.some((p) => p.method === "ACCOUNT");
+        setWasOnAccount(onAccount);
+        if (onAccount) setRefundMethod("ACCOUNT");
 
         const initialQty: Record<string, string> = {};
         lines.forEach((l) => {
@@ -234,15 +240,24 @@ export function CreditNoteDialog({
               <select
                 className="border rounded px-2 py-1 text-xs"
                 value={refundMethod}
+                disabled={wasOnAccount}
                 onChange={(e) =>
                   setRefundMethod(e.target.value as PaymentMethod)
                 }
               >
-                <option value="CASH">Efectivo</option>
-                <option value="CARD">Tarjeta</option>
-                <option value="TRANSFER">Transferencia</option>
-                <option value="OTHER">Otro</option>
+                {wasOnAccount ? (
+                  <option value="ACCOUNT">Fiado: se descuenta de la deuda del cliente</option>
+                ) : (
+                  <>
+                    <option value="CASH">Efectivo</option>
+                    <option value="CARD">Tarjeta</option>
+                    <option value="TRANSFER">Transferencia</option>
+                    <option value="OTHER">Otro</option>
+                    {detail?.document.customerId && <option value="ACCOUNT">Abonar a su cuenta de fiado</option>}
+                  </>
+                )}
               </select>
+              {wasOnAccount && <p className="text-xs text-muted-foreground">Esta venta fue fiada, así que no se devuelve dinero: baja su deuda.</p>}
             </div>
           </div>
         )}

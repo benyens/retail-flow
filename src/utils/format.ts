@@ -136,7 +136,9 @@ export function getPaymentMethodLabel(method: string): string {
     CASH: 'Efectivo',
     CARD: 'Tarjeta',
     TRANSFER: 'Transferencia',
+    CHECK: 'Cheque',
     OTHER: 'Otro',
+    ACCOUNT: 'Fiado',
   };
   return labels[method] || method;
 }
@@ -152,6 +154,7 @@ export function getCashMovementConceptLabel(concept: string): string {
     BONUS_AGUINALDO: 'Aguinaldo',
     REFUND_CUSTOMER: 'Reembolso Cliente',
     OTHER: 'Otro',
+    ACCOUNT_PAYMENT: 'Abono de fiado',
   };
   return labels[concept] || concept;
 }

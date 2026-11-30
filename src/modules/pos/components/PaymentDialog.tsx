@@ -36,9 +36,15 @@ type Props = {
   total: number;
   onCancel: () => void;
   onConfirm: (draft: PaymentDraft) => void;
+  /** Cliente con fiado habilitado: agrega el medio "Fiado" hasta su cupo disponible. */
+  account?: { name: string; available: number } | null;
 };
 
-export function PaymentDialog({ open, total, onCancel, onConfirm }: Props) {
+export function PaymentDialog({ open, total, onCancel, onConfirm, account }: Props) {
+  const methods = useMemo(
+    () => (account ? [...METHODS, { id: "ACCOUNT" as PaymentMethod, label: `Fiado · ${account.name}` }] : METHODS),
+    [account]
+  );
   const [payments, setPayments] = useState<SinglePayment[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [amountInput, setAmountInput] = useState<string>("");
@@ -50,7 +56,7 @@ export function PaymentDialog({ open, total, onCancel, onConfirm }: Props) {
   );
 
   const remaining = Math.max(total - alreadyPaid, 0);
-  const currentMethod = METHODS[selectedIndex]?.id ?? "CASH";
+  const currentMethod = methods[selectedIndex]?.id ?? "CASH";
 
   // Reset cada vez que se abre
   useEffect(() => {
@@ -99,6 +105,16 @@ export function PaymentDialog({ open, total, onCancel, onConfirm }: Props) {
       if (isFirstCash && amount >= total) {
         appliedAmount = total;
         change = amount - total;
+      }
+
+      // Fiado: no más que el cupo disponible del cliente (el servidor lo vuelve a validar).
+      if (currentMethod === "ACCOUNT") {
+        const onAccount = payments.filter((p) => p.method === "ACCOUNT").reduce((s, p) => s + p.amount, 0);
+        const left = Math.max(0, (account?.available ?? 0) - onAccount);
+        if (!account || appliedAmount > left + 0.0001) {
+          toast.error(`Supera el cupo de fiado disponible (${formatCurrency(left)})`);
+          return;
+        }
       }
 
       // En pagos múltiples no dejamos pasar del resto
@@ -161,6 +177,7 @@ export function PaymentDialog({ open, total, onCancel, onConfirm }: Props) {
       alreadyPaid,
       total,
       onConfirm,
+      account,
     ]
   );
 
@@ -175,7 +192,7 @@ export function PaymentDialog({ open, total, onCancel, onConfirm }: Props) {
     if (e.key === "ArrowUp") {
       e.preventDefault();
       setSelectedIndex((prev) =>
-        prev <= 0 ? METHODS.length - 1 : prev - 1
+        prev <= 0 ? methods.length - 1 : prev - 1
       );
       return;
     }
@@ -183,7 +200,7 @@ export function PaymentDialog({ open, total, onCancel, onConfirm }: Props) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
       setSelectedIndex((prev) =>
-        prev >= METHODS.length - 1 ? 0 : prev + 1
+        prev >= methods.length - 1 ? 0 : prev + 1
       );
       return;
     }
@@ -235,7 +252,7 @@ export function PaymentDialog({ open, total, onCancel, onConfirm }: Props) {
               Método de pago (↑↓ para cambiar, Enter/F4 para agregar/confirmar)
             </div>
             <div className="border rounded-md divide-y overflow-hidden">
-              {METHODS.map((m, idx) => {
+              {methods.map((m, idx) => {
                 const selected = idx === selectedIndex;
                 return (
                   <button
@@ -251,6 +268,9 @@ export function PaymentDialog({ open, total, onCancel, onConfirm }: Props) {
                     onClick={() => setSelectedIndex(idx)}
                   >
                     <span>{m.label}</span>
+                    {m.id === "ACCOUNT" && !selected && account && (
+                      <span className="text-[11px] text-muted-foreground tabular-nums">disponible {formatCurrency(account.available)}</span>
+                    )}
                     {selected && (
                       <span className="text-[11px] uppercase">
                         seleccionado
@@ -319,7 +339,7 @@ export function PaymentDialog({ open, total, onCancel, onConfirm }: Props) {
                   className="flex justify-between"
                 >
                   <span>
-                    {METHODS.find((m) => m.id === p.method)?.label ??
+                    {methods.find((m) => m.id === p.method)?.label ??
                       p.method}
                   </span>
                   <span>{formatCurrency(p.amount)}</span>

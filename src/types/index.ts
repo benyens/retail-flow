@@ -86,7 +86,9 @@ export type CashMovementConcept =
   | 'ADVANCE_EMPLOYEE' 
   | 'BONUS_AGUINALDO' 
   | 'REFUND_CUSTOMER' 
-  | 'OTHER';
+  | 'OTHER'
+  /** Abono de fiado en efectivo (lo crea el sistema). */
+  | 'ACCOUNT_PAYMENT';
 
 export interface CashMovement {
   id: string;
@@ -256,6 +258,8 @@ export interface Dashboard {
   lowStockCount: number;
   /** Traslados enviados a estas sucursales que aún no se reciben. */
   incomingTransfers?: number;
+  /** Fiado por cobrar en toda la empresa. */
+  receivables?: { total: number; customers: number };
 }
 
 /** Resumen de todas las sucursales del usuario, con una fila por sucursal. */
@@ -362,7 +366,8 @@ export interface InventoryLine {
 export type DocumentType = 'BOLETA' | 'FACTURA' | 'CREDIT_NOTE';
 export type DocumentStatus = 'PENDING_ISSUE' | 'ISSUED' | 'REJECTED' | 'VOID_INTERNAL';
 export type PriceSource = 'NORMAL' | 'WHOLESALE' | 'MANUAL';
-export type PaymentMethod = 'CASH' | 'CARD' | 'TRANSFER' | 'CHECK' | 'OTHER';
+/** ACCOUNT = fiado (queda como deuda en la cuenta del cliente). */
+export type PaymentMethod = 'CASH' | 'CARD' | 'TRANSFER' | 'CHECK' | 'OTHER' | 'ACCOUNT';
 
 export interface Customer {
   id: string;
@@ -371,6 +376,36 @@ export interface Customer {
   email?: string;
   phone?: string;
   address?: string;
+  /** Cupo de fiado; null o ausente = no compra fiado. */
+  creditLimit?: number | null;
+  /** Deuda de fiado (negativa = saldo a favor). */
+  balance?: number;
+}
+
+export type AccountEntryType = 'CHARGE' | 'PAYMENT' | 'REFUND' | 'VOID' | 'ADJUSTMENT';
+
+/** Movimiento de la cuenta de fiado: monto positivo sube la deuda, negativo la baja. */
+export interface CustomerAccountEntry {
+  id: string;
+  customerId: string;
+  branchId: string;
+  branchName: string;
+  type: AccountEntryType;
+  amount: number;
+  balanceAfter: number;
+  salesDocumentId?: string;
+  folio?: string;
+  docType?: DocumentType;
+  method?: PaymentMethod;
+  notes?: string;
+  createdAt: string;
+  createdByName: string;
+}
+
+export interface CustomerAccount {
+  customer: Customer;
+  /** Más recientes primero (hasta 300). */
+  entries: CustomerAccountEntry[];
 }
 
 export interface SalesDocument {
@@ -579,6 +614,8 @@ export interface CashSessionSummary {
   totalCardSales: number;
   totalTransferSales: number;
   totalOtherSales: number;
+  /** Vendido fiado en la sesión (menos lo devuelto a la cuenta). */
+  totalAccountSales?: number;
   movements: CashMovement[];
   expectedCash: number;
 }

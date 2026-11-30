@@ -7,7 +7,7 @@ import { formatCurrency, formatDateTime } from "@/utils/format";
 import type { Dashboard, DashboardDay, Overview } from "@/types";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { AlertTriangle, ArrowRight, LayoutDashboard, TrendingDown, TrendingUp, Truck, Wallet } from "lucide-react";
+import { AlertTriangle, ArrowRight, HandCoins, LayoutDashboard, TrendingDown, TrendingUp, Truck, Wallet } from "lucide-react";
 
 const weekday = new Intl.DateTimeFormat("es-CL", { weekday: "short", timeZone: "UTC" });
 const longDay = new Intl.DateTimeFormat("es-CL", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" });
@@ -107,6 +107,16 @@ export default function DashboardPage() {
               {d.incomingTransfers === 1 ? "Hay 1 traslado" : `Hay ${d.incomingTransfers} traslados`} en camino {scope === "all" ? "a tus locales" : `a ${selectedBranch.name}`}. El stock entra cuando se confirma la recepción.
             </span>
             <Button asChild size="sm" variant="outline" className="bg-background"><Link to="/admin/traslados">Ver traslados<ArrowRight className="h-4 w-4 ml-1" aria-hidden="true" /></Link></Button>
+          </div>
+        )}
+        {(d.receivables?.total ?? 0) > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 text-sm">
+            <span className="flex items-center gap-2">
+              <HandCoins className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+              Fiado por cobrar: <strong className="tabular-nums">{formatCurrency(d.receivables!.total)}</strong>
+              <span className="text-muted-foreground">({d.receivables!.customers} {d.receivables!.customers === 1 ? "cliente" : "clientes"})</span>
+            </span>
+            <Button asChild size="sm" variant="outline"><Link to="/admin/clientes">Ver clientes<ArrowRight className="h-4 w-4 ml-1" aria-hidden="true" /></Link></Button>
           </div>
         )}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 [&>*]:min-w-0">
