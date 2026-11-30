@@ -243,7 +243,36 @@ try {
   const sumMs2 = await req(mgrA.token, 'GET', `/cash-sessions/${ms2.id}/summary`);
   await req(mgrA.token, 'POST', `/cash-sessions/${ms2.id}/close`, { declaredCash: sumMs2.expectedCash });
 
-  console.log(`EXTRAS OK: ${checks} checks (importación de catálogo, fecha de cambio de precios, fiado, pedido sugerido, cuentas por pagar).`);
+  // ---------------- Gastos y resultado del mes ----------------
+  const chileToday = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const month = chileToday.slice(0, 7);
+  const prevMonth = new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)) - 2, 1)).toISOString().slice(0, 7);
+  const gasto = (branchId: string, category: string, amount: number, date: string) => ({ branchId, category, description: `${run} ${category}`, amount, date, method: 'TRANSFER' });
+  await req(cashier.token, 'POST', '/expenses', gasto(A.id, 'RENT', 1000, chileToday), 403);
+  await req(mgrB.token, 'POST', '/expenses', gasto(A.id, 'RENT', 1000, chileToday), 403);
+  await req(mgrB.token, 'POST', '/expenses', { ...gasto(B.id, 'RENT', 1000, chileToday), amount: -5 }, 422);
+  await req(mgrB.token, 'POST', '/expenses', gasto(B.id, 'RENT', 1000, chileToday), 201);
+  const old = await req(mgrB.token, 'POST', '/expenses', gasto(B.id, 'OTHER', 700, `${prevMonth}-15`), 201);
+  const wrong = await req(admin.token, 'POST', '/expenses', gasto(A.id, 'UTILITIES', 999, chileToday), 201);
+  await req(mgrB.token, 'DELETE', `/expenses/${wrong.id}`, undefined, 403);                         // gasto de otro local
+  await req(admin.token, 'DELETE', `/expenses/${wrong.id}`);
+  const listB = await req(mgrB.token, 'GET', `/expenses?branchId=${B.id}&from=${prevMonth}-01&to=${chileToday}`);
+  assert.equal(listB.length, 2); assert.equal(listB[0].category, 'RENT'); checks += 2;
+  // Gasto pagado con plata de la caja (caja chica): cuenta en el resultado sin registrarlo dos veces.
+  const sb2 = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 10000 }, 201);
+  await req(mgrB.token, 'POST', `/cash-sessions/${sb2.id}/movements`, { type: 'OUT', concept: 'PETTY_CASH_EXPENSE', amount: 2000, reason: 'Artículos de aseo' }, 201);
+  const res = await req(mgrB.token, 'GET', `/reports/results?branchId=${B.id}&month=${month}`);
+  // 15 detergentes a $1.000 (IVA incluido) con costo neto $450: venta neta 12.605, costo 6.750.
+  assert.deepEqual([res.netRevenue, res.cost, res.grossProfit, res.expenses, res.cashExpenses, res.result], [12605, 6750, 5855, 1000, 2000, 2855]); checks++;
+  assert.equal(res.byCategory[0]?.category, 'RENT'); assert.equal(res.months.length, 6); checks += 2;
+  assert.equal(res.months[4].expenses, 700); assert.equal(res.months[5].month, month); checks += 2;
+  await req(mgrB.token, 'GET', `/reports/results?branchId=${A.id}&month=${month}`, undefined, 403);
+  await req(mgrB.token, 'GET', `/reports/results?branchId=${B.id}&month=2026-13`, undefined, 422);
+  await req(admin.token, 'DELETE', `/expenses/${old.id}`);
+  const sumB2 = await req(mgrB.token, 'GET', `/cash-sessions/${sb2.id}/summary`);
+  await req(mgrB.token, 'POST', `/cash-sessions/${sb2.id}/close`, { declaredCash: sumB2.expectedCash });
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

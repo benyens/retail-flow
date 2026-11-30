@@ -41,6 +41,7 @@ model Branch {
   stockCounts      StockCount[]
   discountApprovals DiscountApproval[]
   accountEntries    CustomerAccountEntry[]
+  expenses          Expense[]
 
   @@index([priceListId])
   @@map("branches")
@@ -773,3 +774,41 @@ model SupplierPayment {
   @@index([purchaseInvoiceId])
   @@map("supplier_payments")
 }
+
+enum ExpenseCategory {
+  RENT
+  UTILITIES
+  TELECOM
+  SALARIES
+  TAXES
+  SERVICES
+  MAINTENANCE
+  SUPPLIES
+  MARKETING
+  TRANSPORT
+  BANK
+  OTHER
+}
+
+/// Gasto del local (arriendo, luz, sueldos…) para el resultado del mes. Lo que sale de la
+/// caja ya queda como movimiento de caja; esto es lo que se paga por fuera.
+model Expense {
+  id          String          @id @default(cuid())
+  branchId    String
+  category    ExpenseCategory
+  description String
+  /// Monto pagado.
+  amount      Decimal         @db.Decimal(12, 2)
+  /// Día del gasto (medianoche UTC del día indicado).
+  date        DateTime
+  method      PaymentMethod
+  notes       String?
+  createdAt   DateTime        @default(now())
+  createdBy   String
+
+  branch Branch @relation(fields: [branchId], references: [id])
+
+  @@index([branchId, date])
+  @@map("expenses")
+}
+

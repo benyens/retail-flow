@@ -1412,6 +1412,18 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
   async getSupplierPayments(_id: string): Promise<import('@/types').SupplierPayment[]> { await delay(100); return []; }
   async paySupplier(_id: string, _input: { amount: number }): Promise<{ id: string; paidAmount: number; pending: number }> { throw new Error('No disponible en el modo de prueba'); }
   async setPurchaseDueDate(id: string, dueDate: string | null) { await delay(100); return { id, dueDate: dueDate ?? undefined }; }
+  async getExpenses(_filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').Expense[]> { await delay(100); return []; }
+  async createExpense(_input: import('@/types').ExpenseInput): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
+  async deleteExpense(_id: string): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
+  async getMonthlyResults(filters: { branchId?: string; month: string }): Promise<import('@/types').MonthlyResults> {
+    await delay(100);
+    const [y, m] = filters.month.split('-').map(Number) as [number, number];
+    const months = Array.from({ length: 6 }, (_, i) => ({
+      month: new Date(Date.UTC(y, m - 6 + i, 1)).toISOString().slice(0, 7),
+      netRevenue: 0, cost: 0, grossProfit: 0, netRevenueWithoutCost: 0, expenses: 0, cashExpenses: 0, result: 0,
+    }));
+    return { ...months[5]!, today: new Date().toISOString().slice(0, 10), byCategory: [], months };
+  }
   async createPurchase(
     branchId: string,
     supplierId: string,

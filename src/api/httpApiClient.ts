@@ -247,6 +247,14 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }> {
     return put(`/purchases/${encodeURIComponent(purchaseInvoiceId)}/due-date`, { dueDate });
   }
+  getExpenses(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').Expense[]> {
+    return get(`/expenses${qs({ branchId: filters.branchId, from: filters.from, to: filters.to })}`);
+  }
+  createExpense(input: import('@/types').ExpenseInput): Promise<{ id: string }> { return post("/expenses", input); }
+  deleteExpense(id: string): Promise<{ id: string }> { return del(`/expenses/${encodeURIComponent(id)}`); }
+  getMonthlyResults(filters: { branchId?: string; month: string }): Promise<import('@/types').MonthlyResults> {
+    return get(`/reports/results${qs({ branchId: filters.branchId, month: filters.month })}`);
+  }
   updatePurchaseInvoice(id: string, patchBody: Partial<PurchaseInvoice>): Promise<PurchaseInvoice> { return patch<PurchaseInvoice>(`/purchases/${id}`, patchBody); }
   sendPurchaseInvoiceToSII(id: string): Promise<PurchaseInvoice> { return post<PurchaseInvoice>(`/purchases/${id}/send-sii`); }
   getPurchaseLines(purchaseInvoiceId: string): Promise<PurchaseLine[]> { return get<PurchaseLine[]>(`/purchases/${purchaseInvoiceId}/lines`); }

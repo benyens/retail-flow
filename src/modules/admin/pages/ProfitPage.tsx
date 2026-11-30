@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import { TrendingUp } from "lucide-react";
 import { apiClient } from "@/api";
@@ -132,6 +133,7 @@ export default function ProfitPage() {
               </p>
             )}
             {t.costEstimated && <p>Algunas ventas antiguas no guardaron su costo: para ellas se usa el último costo de compra (marcadas con *).</p>}
+            <p><Link to="/admin/gastos" className="underline underline-offset-2">Ver el resultado del mes, descontando arriendo, sueldos y otros gastos</Link></p>
           </div>
 
           <div className="flex flex-wrap items-end justify-between gap-3">

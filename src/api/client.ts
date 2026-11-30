@@ -226,6 +226,14 @@ export interface ApiClient {
   paySupplier(purchaseInvoiceId: string, input: { amount: number; method: import('@/types').SupplierPaymentMethod; paidAt?: string; notes?: string; sessionId?: string }): Promise<{ id: string; paidAmount: number; pending: number }>;
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }>;
 
+  // Gastos del local (ADMIN/MANAGER)
+  /** Gastos entre dos días (AAAA-MM-DD); sin branchId, de todas las sucursales del usuario. */
+  getExpenses(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').Expense[]>;
+  createExpense(input: import('@/types').ExpenseInput): Promise<{ id: string }>;
+  deleteExpense(id: string): Promise<{ id: string }>;
+  /** Resultado del mes (AAAA-MM) y de los 5 anteriores: ganancia bruta − gastos. */
+  getMonthlyResults(filters: { branchId?: string; month: string }): Promise<import('@/types').MonthlyResults>;
+
 
   updatePurchaseInvoice(
     id: string,

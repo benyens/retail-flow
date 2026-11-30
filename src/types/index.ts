@@ -820,6 +820,53 @@ export interface ReorderReport {
   groups: ReorderGroup[];
 }
 
+// ============ Gastos y resultado del mes ============
+
+export type ExpenseCategory = 'RENT' | 'UTILITIES' | 'TELECOM' | 'SALARIES' | 'TAXES' | 'SERVICES' | 'MAINTENANCE' | 'SUPPLIES' | 'MARKETING' | 'TRANSPORT' | 'BANK' | 'OTHER';
+export type ExpenseMethod = Exclude<PaymentMethod, 'ACCOUNT'>;
+
+/** Gasto del local pagado por fuera de la caja (arriendo, luz, sueldos…). */
+export interface Expense {
+  id: string;
+  branchId: string;
+  branchName: string;
+  category: ExpenseCategory;
+  description: string;
+  amount: number;
+  /** Día del gasto (AAAA-MM-DD). */
+  date: string;
+  method: ExpenseMethod;
+  notes?: string;
+  createdAt: string;
+  createdByName: string;
+}
+
+export type ExpenseInput = Pick<Expense, 'branchId' | 'category' | 'description' | 'amount' | 'date' | 'method' | 'notes'>;
+
+/** Un mes del resultado: ganancia bruta (sin IVA, como el reporte de ganancia) − gastos. */
+export interface MonthResult {
+  /** AAAA-MM */
+  month: string;
+  netRevenue: number;
+  cost: number;
+  grossProfit: number;
+  /** Venta neta de productos sin costo registrado (no entra en la ganancia). */
+  netRevenueWithoutCost: number;
+  /** Gastos registrados en /admin/gastos. */
+  expenses: number;
+  /** Gastos pagados con plata de la caja (caja chica y bonos). */
+  cashExpenses: number;
+  result: number;
+}
+
+export interface MonthlyResults extends MonthResult {
+  /** Hoy en Chile (AAAA-MM-DD), para saber si el mes va en curso. */
+  today: string;
+  byCategory: { category: ExpenseCategory; amount: number }[];
+  /** El mes pedido y los 5 anteriores, del más antiguo al más nuevo. */
+  months: MonthResult[];
+}
+
 // ============ Cuentas por pagar ============
 
 export type SupplierPaymentMethod = Exclude<PaymentMethod, 'ACCOUNT'>;
