@@ -36,6 +36,7 @@ import type {
   VariantWithProduct,
   PurchaseInvoice,
   PurchaseLine,
+  SupplierPaymentMethod,
 } from "@/types";
 import { formatCurrency } from "@/utils/format";
 
@@ -65,6 +66,10 @@ export default function PurchaseEntryPage() {
     localDay()
   );
   const [notes, setNotes] = useState("");
+  // Condición de pago: contado (como siempre) o crédito con vencimiento (cuentas por pagar).
+  const [payTerms, setPayTerms] = useState<"PAID" | "CREDIT">("PAID");
+  const [payMethod, setPayMethod] = useState<SupplierPaymentMethod>("TRANSFER");
+  const [dueDate, setDueDate] = useState("");
 
   const [productSearch, setProductSearch] = useState("");
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
@@ -359,7 +364,8 @@ export default function PurchaseEntryPage() {
         invoiceNumber.trim(),
         invoiceDate,
         notes,
-        payloadLines
+        payloadLines,
+        payTerms === "PAID" ? { paid: true, method: payMethod } : { paid: false, dueDate: dueDate || null }
       );
 
       cache.invalidateQueries({ queryKey: ["purchases"] });
@@ -371,6 +377,8 @@ export default function PurchaseEntryPage() {
       // reset formulario
       setInvoiceNumber("");
       setNotes("");
+      setPayTerms("PAID");
+      setDueDate("");
       setProductSearch("");
       setLines([]);
     } catch (e) {
@@ -733,6 +741,36 @@ export default function PurchaseEntryPage() {
                   }
                 />
               </div>
+            </div>
+
+            <div className="grid gap-3 sm:grid-cols-2">
+              <div>
+                <label htmlFor="pay-terms" className="text-sm font-medium mb-1 block">Pago al proveedor</label>
+                <select id="pay-terms" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={payTerms}
+                  onChange={(e) => setPayTerms(e.target.value as "PAID" | "CREDIT")}>
+                  <option value="PAID">Pagada (contado)</option>
+                  <option value="CREDIT">A crédito: queda por pagar</option>
+                </select>
+              </div>
+              {payTerms === "PAID" ? (
+                <div>
+                  <label htmlFor="pay-method" className="text-sm font-medium mb-1 block">Cómo se pagó</label>
+                  <select id="pay-method" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={payMethod}
+                    onChange={(e) => setPayMethod(e.target.value as SupplierPaymentMethod)}>
+                    <option value="TRANSFER">Transferencia</option>
+                    <option value="CASH">Efectivo</option>
+                    <option value="CARD">Tarjeta</option>
+                    <option value="CHECK">Cheque</option>
+                    <option value="OTHER">Otro</option>
+                  </select>
+                </div>
+              ) : (
+                <div>
+                  <label htmlFor="pay-due" className="text-sm font-medium mb-1 block">Vence el</label>
+                  <Input id="pay-due" type="date" min={invoiceDate} value={dueDate} onChange={(e) => setDueDate(e.target.value)} />
+                  <p className="text-[11px] text-muted-foreground mt-1">Sin fecha: 30 días desde la factura. Se paga en Cuentas por pagar.</p>
+                </div>
+              )}
             </div>
 
             <div>

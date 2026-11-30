@@ -17,6 +17,7 @@ const CONCEPT_LABELS: Record<CashMovement["concept"], string> = {
   REFUND_CUSTOMER: "Devolución a cliente",
   OTHER: "Otro",
   ACCOUNT_PAYMENT: "Abono de fiado",
+  SUPPLIER_PAYMENT: "Pago a proveedor",
 };
 
 export default function CashMovementsPage() {

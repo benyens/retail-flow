@@ -10,14 +10,17 @@ const IVA_RATE = 0.19;
 function toPurchaseInvoiceDTO(inv: {
   id: string; branchId: string; supplierId: string; invoiceNumber: string; invoiceDate: Date; notes: string | null;
   subtotal: unknown; tax: unknown; total: unknown; status: string; siiTrackId: string | null; lastError: string | null;
-  createdAt: Date; createdBy: string; updatedAt: Date;
+  createdAt: Date; createdBy: string; updatedAt: Date; dueDate?: Date | null; paidAmount?: unknown;
 }) {
+  const paid = Number(inv.paidAmount ?? 0);
   return {
     id: inv.id, branchId: inv.branchId, supplierId: inv.supplierId, invoiceNumber: inv.invoiceNumber,
     invoiceDate: inv.invoiceDate.toISOString().slice(0, 10), notes: inv.notes ?? undefined,
     subtotal: Number(inv.subtotal), tax: Number(inv.tax), total: Number(inv.total), status: inv.status,
     siiTrackId: inv.siiTrackId ?? undefined, lastError: inv.lastError ?? undefined,
     createdAt: inv.createdAt.toISOString(), createdBy: inv.createdBy, updatedAt: inv.updatedAt.toISOString(),
+    dueDate: inv.dueDate ? inv.dueDate.toISOString().slice(0, 10) : undefined,
+    paidAmount: paid, pending: Math.max(0, Number(inv.total) - paid),
   };
 }
 
@@ -78,15 +81,22 @@ export class PurchaseService {
   async createPurchase(
     branchId: string, supplierId: string, invoiceNumber: string, invoiceDate: string, notes: string,
     lines: { variantId: string; quantity: number; unitCost: number }[], createdBy: string,
+    /** Contado (por defecto, como antes) o a crédito con vencimiento. */
+    payment: { paid?: boolean; dueDate?: string | null; method?: "CASH" | "CARD" | "TRANSFER" | "CHECK" | "OTHER" } = {},
   ) {
     const subtotal = Math.round(lines.reduce((sum, l) => sum + l.quantity * l.unitCost, 0));
     const tax = Math.round(subtotal * IVA_RATE);
     const total = subtotal + tax;
 
     return this.prisma.$transaction(async (tx) => {
+      const paid = payment.paid !== false;
+      // A crédito sin fecha: 30 días desde la factura.
+      const due = paid ? null : new Date(payment.dueDate ? `${payment.dueDate}T00:00:00Z` : new Date(invoiceDate).getTime() + 30 * 86_400_000);
       const invoice = await tx.purchaseInvoice.create({
         data: {
           branchId, supplierId, invoiceNumber, invoiceDate: new Date(invoiceDate), notes, subtotal, tax, total, createdBy,
+          dueDate: due, paidAmount: paid ? total : 0,
+          payments: paid ? { create: [{ amount: total, method: payment.method ?? "OTHER", paidAt: new Date(invoiceDate), notes: "Pagada al registrar", createdBy }] } : undefined,
           lines: { create: lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity, unitCost: l.unitCost, subtotal: Math.round(l.quantity * l.unitCost) })) },
         },
       });

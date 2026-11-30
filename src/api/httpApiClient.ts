@@ -233,8 +233,19 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   createPurchase(
     branchId: string, supplierId: string, invoiceNumber: string, invoiceDate: string, notes: string,
     lines: { variantId: string; quantity: number; unitCost: number }[],
+    payment?: { paid?: boolean; dueDate?: string | null; method?: import('@/types').SupplierPaymentMethod },
   ): Promise<PurchaseInvoice> {
-    return post<PurchaseInvoice>("/purchases", { branchId, supplierId, invoiceNumber, invoiceDate, notes, lines });
+    return post<PurchaseInvoice>("/purchases", { branchId, supplierId, invoiceNumber, invoiceDate, notes, lines, payment });
+  }
+  getPayables(filters: { branchId?: string; status?: 'pending' | 'overdue' | 'all'; supplierId?: string }): Promise<import('@/types').Payable[]> {
+    return get(`/payables${qs({ branchId: filters.branchId, status: filters.status, supplierId: filters.supplierId })}`);
+  }
+  getSupplierPayments(purchaseInvoiceId: string): Promise<import('@/types').SupplierPayment[]> { return get(`/purchases/${encodeURIComponent(purchaseInvoiceId)}/payments`); }
+  paySupplier(purchaseInvoiceId: string, input: { amount: number; method: import('@/types').SupplierPaymentMethod; paidAt?: string; notes?: string; sessionId?: string }): Promise<{ id: string; paidAmount: number; pending: number }> {
+    return post(`/purchases/${encodeURIComponent(purchaseInvoiceId)}/payments`, input);
+  }
+  setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }> {
+    return put(`/purchases/${encodeURIComponent(purchaseInvoiceId)}/due-date`, { dueDate });
   }
   updatePurchaseInvoice(id: string, patchBody: Partial<PurchaseInvoice>): Promise<PurchaseInvoice> { return patch<PurchaseInvoice>(`/purchases/${id}`, patchBody); }
   sendPurchaseInvoiceToSII(id: string): Promise<PurchaseInvoice> { return post<PurchaseInvoice>(`/purchases/${id}/send-sii`); }

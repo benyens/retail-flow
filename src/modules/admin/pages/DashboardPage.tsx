@@ -109,6 +109,15 @@ export default function DashboardPage() {
             <Button asChild size="sm" variant="outline" className="bg-background"><Link to="/admin/traslados">Ver traslados<ArrowRight className="h-4 w-4 ml-1" aria-hidden="true" /></Link></Button>
           </div>
         )}
+        {(d.payables?.overdueCount ?? 0) > 0 && (
+          <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-4 py-3 text-sm">
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+              {d.payables!.overdueCount === 1 ? "1 factura de proveedor vencida" : `${d.payables!.overdueCount} facturas de proveedor vencidas`}: <strong className="tabular-nums">{formatCurrency(d.payables!.overdue)}</strong>
+            </span>
+            <Button asChild size="sm" variant="outline" className="bg-background"><Link to="/admin/por-pagar">Ver por pagar<ArrowRight className="h-4 w-4 ml-1" aria-hidden="true" /></Link></Button>
+          </div>
+        )}
         {(d.receivables?.total ?? 0) > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card px-4 py-3 text-sm">
             <span className="flex items-center gap-2">

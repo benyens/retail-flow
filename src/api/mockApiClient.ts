@@ -1408,6 +1408,10 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
       totalAmount: items.reduce((sum, i) => sum + i.total, 0), supplierCount: new Set(items.map(i => i.supplierId)).size };
   }
 
+  async getPayables(_filters: { branchId?: string; status?: 'pending' | 'overdue' | 'all'; supplierId?: string }): Promise<import('@/types').Payable[]> { await delay(100); return []; }
+  async getSupplierPayments(_id: string): Promise<import('@/types').SupplierPayment[]> { await delay(100); return []; }
+  async paySupplier(_id: string, _input: { amount: number }): Promise<{ id: string; paidAmount: number; pending: number }> { throw new Error('No disponible en el modo de prueba'); }
+  async setPurchaseDueDate(id: string, dueDate: string | null) { await delay(100); return { id, dueDate: dueDate ?? undefined }; }
   async createPurchase(
     branchId: string,
     supplierId: string,

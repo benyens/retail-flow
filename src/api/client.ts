@@ -215,8 +215,16 @@ export interface ApiClient {
     invoiceNumber: string,
     invoiceDate: string,
     notes: string,
-    lines: { variantId: string; quantity: number; unitCost: number }[]
+    lines: { variantId: string; quantity: number; unitCost: number }[],
+    /** Contado (por defecto) o crédito con vencimiento. */
+    payment?: { paid?: boolean; dueDate?: string | null; method?: import('@/types').SupplierPaymentMethod }
   ): Promise<PurchaseInvoice>;
+  /** Cuentas por pagar: facturas con saldo (pending), solo vencidas (overdue) o todas. */
+  getPayables(filters: { branchId?: string; status?: 'pending' | 'overdue' | 'all'; supplierId?: string }): Promise<import('@/types').Payable[]>;
+  getSupplierPayments(purchaseInvoiceId: string): Promise<import('@/types').SupplierPayment[]>;
+  /** Pago total o parcial; en efectivo con `sessionId` sale de la caja propia abierta. */
+  paySupplier(purchaseInvoiceId: string, input: { amount: number; method: import('@/types').SupplierPaymentMethod; paidAt?: string; notes?: string; sessionId?: string }): Promise<{ id: string; paidAmount: number; pending: number }>;
+  setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }>;
 
 
   updatePurchaseInvoice(

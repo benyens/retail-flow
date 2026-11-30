@@ -200,7 +200,50 @@ try {
   const closeB = await req(mgrB.token, 'GET', `/cash-sessions/${sb.id}/summary`);
   await req(mgrB.token, 'POST', `/cash-sessions/${sb.id}/close`, { declaredCash: closeB.expectedCash });
 
-  console.log(`EXTRAS OK: ${checks} checks (importación de catálogo, fecha de cambio de precios, fiado, pedido sugerido).`);
+  // ---------------- Cuentas por pagar ----------------
+  const ymd = (offset: number) => new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const buy = (payment?: object, number = `${run}-${Math.random().toString(36).slice(2, 7)}`) => ({
+    branchId: A.id, supplierId: supplier.id, invoiceNumber: number, invoiceDate: ymd(-40),
+    lines: [{ variantId: arroz.id, quantity: 10, unitCost: 1000 }], ...(payment ? { payment } : {}),
+  });
+  const cash = await req(admin.token, 'POST', '/purchases', buy(), 201);                              // como antes: pagada
+  assert.equal(cash.pending, 0); assert.equal(cash.paidAmount, cash.total); checks += 2;
+  const credit = await req(admin.token, 'POST', '/purchases', buy({ paid: false, dueDate: ymd(-3) }), 201);
+  assert.equal(credit.pending, credit.total); assert.equal(credit.dueDate, ymd(-3)); checks += 2;   // 10 × 1000 + IVA = 11.900
+  const later = await req(admin.token, 'POST', '/purchases', buy({ paid: false }), 201);            // sin fecha: 30 días
+  assert.equal(later.dueDate, ymd(-10)); checks++;
+  await req(mgrB.token, 'GET', `/payables?branchId=${A.id}`, undefined, 403);
+  await req(mgrB.token, 'POST', `/purchases/${credit.id}/payments`, { amount: 100, method: 'TRANSFER' }, 403);
+  const overdue = await req(mgrA.token, 'GET', `/payables?branchId=${A.id}&status=overdue`);
+  const row = overdue.find((r: { id: string }) => r.id === credit.id);
+  assert.equal(row?.daysOverdue, 3); assert.equal(row?.supplierName, `${run} Distribuidora`); checks += 2;
+  assert.ok(!(await req(mgrA.token, 'GET', `/payables?branchId=${A.id}`)).some((r: { id: string }) => r.id === cash.id)); checks++;
+  await req(mgrA.token, 'POST', `/purchases/${credit.id}/payments`, { amount: credit.total + 1, method: 'TRANSFER' }, 409);
+  const p1 = await req(mgrA.token, 'POST', `/purchases/${credit.id}/payments`, { amount: 4000, method: 'TRANSFER', notes: 'Abono 1' }, 201);
+  assert.equal(p1.pending, credit.total - 4000); checks++;
+  // Pago en efectivo desde la caja del encargado: sale de la caja.
+  const ms2 = await req(mgrA.token, 'POST', '/cash-sessions', { cashRegisterId: register2.id, initialFund: 50000 }, 201);
+  await req(mgrA.token, 'POST', `/purchases/${credit.id}/payments`, { amount: 1000, method: 'TRANSFER', sessionId: ms2.id }, 409); // solo efectivo sale de caja
+  await req(mgrA.token, 'POST', `/purchases/${credit.id}/payments`, { amount: 2000, method: 'CASH', sessionId: ms2.id }, 201);
+  assert.equal(Number((await app.prisma.cashSession.findUniqueOrThrow({ where: { id: ms2.id } })).expectedCash), 48000); checks++;
+  assert.ok(await app.prisma.cashMovement.findFirst({ where: { cashSessionId: ms2.id, concept: 'SUPPLIER_PAYMENT', type: 'OUT', amount: 2000 } })); checks++;
+  // Dos pagos a la vez por todo el saldo: entra uno.
+  const left = credit.total - 6000;
+  const both = await Promise.all([0, 1].map(() => app.inject({ method: 'POST', url: `/api/v1/purchases/${credit.id}/payments`, headers: { authorization: `Bearer ${mgrA.token}` }, payload: { amount: left, method: 'TRANSFER' } })));
+  assert.deepEqual(both.map(r => r.statusCode).sort(), [201, 409]); checks++;
+  const pays = await req(mgrA.token, 'GET', `/purchases/${credit.id}/payments`);
+  assert.equal(pays.reduce((s: number, x: { amount: number }) => s + x.amount, 0), credit.total); checks++;
+  assert.ok(!(await req(mgrA.token, 'GET', `/payables?branchId=${A.id}`)).some((r: { id: string }) => r.id === credit.id)); checks++; // pagada
+  // Cambiar vencimiento
+  await req(mgrA.token, 'PUT', `/purchases/${later.id}/due-date`, { dueDate: ymd(5) });
+  const soon = (await req(mgrA.token, 'GET', `/payables?branchId=${A.id}`)).find((r: { id: string }) => r.id === later.id);
+  assert.equal(soon?.daysToDue, 5); assert.equal(soon?.daysOverdue, 0); checks += 2;
+  const dashA = await req(admin.token, 'GET', `/reports/dashboard?branchId=${A.id}`);
+  assert.ok(dashA.payables.total >= later.total && dashA.payables.dueSoon >= later.total); checks++;
+  const sumMs2 = await req(mgrA.token, 'GET', `/cash-sessions/${ms2.id}/summary`);
+  await req(mgrA.token, 'POST', `/cash-sessions/${ms2.id}/close`, { declaredCash: sumMs2.expectedCash });
+
+  console.log(`EXTRAS OK: ${checks} checks (importación de catálogo, fecha de cambio de precios, fiado, pedido sugerido, cuentas por pagar).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

@@ -12,6 +12,7 @@ const ACTIONS: Record<string, string> = {
   CREATE_SALE: 'Venta', VOID_SALE_INTERNAL: 'Anulación de venta', CREATE_CREDIT_NOTE: 'Nota de crédito',
   SALE_DISCOUNT: 'Venta con descuento', APPROVE_DISCOUNT: 'Descuento autorizado por encargado',
   ACCOUNT_PAYMENT: 'Abono de fiado', ACCOUNT_ADJUSTMENT: 'Ajuste de fiado', SET_CUSTOMER_CREDIT: 'Cupo de fiado',
+  PAY_SUPPLIER: 'Pago a proveedor', SET_DUE_DATE: 'Vencimiento de factura',
   OPEN_CASH: 'Apertura de caja', CLOSE_CASH: 'Cierre de caja', CASH_MOVEMENT: 'Movimiento de caja',
   ADJUST_STOCK: 'Ajuste de stock', SET_MIN_STOCK: 'Stock mínimo', SET_PRICE: 'Cambio de precio', REMOVE_PRICE: 'Precio quitado de una lista',
   CREATE_STOCK_TRANSFER: 'Traslado enviado', RECEIVE_STOCK_TRANSFER: 'Traslado recibido', CANCEL_STOCK_TRANSFER: 'Traslado anulado',

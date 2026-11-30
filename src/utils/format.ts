@@ -155,6 +155,7 @@ export function getCashMovementConceptLabel(concept: string): string {
     REFUND_CUSTOMER: 'Reembolso Cliente',
     OTHER: 'Otro',
     ACCOUNT_PAYMENT: 'Abono de fiado',
+    SUPPLIER_PAYMENT: 'Pago a proveedor',
   };
   return labels[concept] || concept;
 }

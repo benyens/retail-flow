@@ -88,7 +88,9 @@ export type CashMovementConcept =
   | 'REFUND_CUSTOMER' 
   | 'OTHER'
   /** Abono de fiado en efectivo (lo crea el sistema). */
-  | 'ACCOUNT_PAYMENT';
+  | 'ACCOUNT_PAYMENT'
+  /** Pago a proveedor con efectivo de la caja (lo crea el sistema). */
+  | 'SUPPLIER_PAYMENT';
 
 export interface CashMovement {
   id: string;
@@ -260,6 +262,8 @@ export interface Dashboard {
   incomingTransfers?: number;
   /** Fiado por cobrar en toda la empresa. */
   receivables?: { total: number; customers: number };
+  /** Facturas de compra por pagar de las sucursales del panel. */
+  payables?: { total: number; overdue: number; overdueCount: number; dueSoon: number };
 }
 
 /** Resumen de todas las sucursales del usuario, con una fila por sucursal. */
@@ -569,6 +573,12 @@ export interface PurchaseInvoice {
 
   createdAt: string;
   createdBy: string;
+
+  /** Vencimiento del pago al proveedor (AAAA-MM-DD); sin fecha = contado. */
+  dueDate?: string;
+  paidAmount?: number;
+  /** Por pagar = total − pagado. */
+  pending?: number;
 }
 
 
@@ -808,5 +818,42 @@ export interface ReorderReport {
   coverDays: number;
   generatedAt: string;
   groups: ReorderGroup[];
+}
+
+// ============ Cuentas por pagar ============
+
+export type SupplierPaymentMethod = Exclude<PaymentMethod, 'ACCOUNT'>;
+
+/** Factura de compra con saldo (o todas, según el filtro). */
+export interface Payable {
+  id: string;
+  branchId: string;
+  branchName: string;
+  supplierId: string;
+  supplierName: string;
+  supplierPhone?: string;
+  invoiceNumber: string;
+  invoiceDate: string;
+  dueDate?: string;
+  total: number;
+  paidAmount: number;
+  pending: number;
+  /** Días desde que venció (0 si no está vencida). */
+  daysOverdue: number;
+  /** Días que faltan para el vencimiento (null si no tiene o ya venció). */
+  daysToDue: number | null;
+}
+
+export interface SupplierPayment {
+  id: string;
+  purchaseInvoiceId: string;
+  amount: number;
+  method: SupplierPaymentMethod;
+  paidAt: string;
+  notes?: string;
+  /** Salió de la caja (efectivo). */
+  fromCash: boolean;
+  createdAt: string;
+  createdByName: string;
 }
 

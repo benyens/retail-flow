@@ -28,6 +28,7 @@ import {
   Tag,
   HandCoins,
   ClipboardList,
+  CalendarClock,
 } from 'lucide-react';
 import ChangePasswordDialog from './ChangePasswordDialog';
 import { Button } from '@/components/ui/button';
@@ -53,6 +54,7 @@ const adminLinks = [
   { to: '/admin/etiquetas', icon: Tag, label: 'Etiquetas' },
   { to: '/admin/mayorista', icon: Tags, label: 'Mayorista' },
   { to: '/admin/facturas', icon: Receipt, label: 'Facturas' },
+  { to: '/admin/por-pagar', icon: CalendarClock, label: 'Por pagar' },
   { to: '/admin/stock', icon: Boxes, label: 'Stock' },
   { to: '/admin/pedido', icon: ClipboardList, label: 'Pedido sugerido' },
   { to: '/admin/traslados', icon: Truck, label: 'Traslados' },

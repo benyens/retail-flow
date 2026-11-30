@@ -1,4 +1,5 @@
 import type { FastifyInstance } from "fastify";
+import { PayablesService, PayableConflictError } from "./payables.service.js";
 import { z } from "zod";
 import { PurchaseService, PurchaseConflictError } from "./purchase.service.js";
 
@@ -8,14 +9,23 @@ const supplierSchema = z.object({
 });
 const supplierPatchSchema = supplierSchema.partial();
 const purchaseLineSchema = z.object({ variantId: z.string().min(1), quantity: z.number().finite().positive(), unitCost: z.number().finite().nonnegative() });
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD)");
+const supplierMethod = z.enum(["CASH", "CARD", "TRANSFER", "CHECK", "OTHER"]);
 const createPurchaseSchema = z.object({
   branchId: z.string().min(1), supplierId: z.string().min(1), invoiceNumber: z.string().trim().min(1),
   invoiceDate: z.string().min(1).refine(v => !isNaN(new Date(v).getTime()), "Fecha inválida"), notes: z.string().optional().default(""), lines: z.array(purchaseLineSchema).min(1),
+  payment: z.object({ paid: z.boolean().optional(), dueDate: day.nullable().optional(), method: supplierMethod.optional() }).optional(),
+});
+const payableQuery = z.object({ branchId: z.string().min(1).optional(), status: z.enum(["pending", "overdue", "all"]).default("pending"), supplierId: z.string().min(1).optional() });
+const paySchema = z.object({
+  amount: z.number().int().positive().max(1_000_000_000), method: supplierMethod, paidAt: day.optional(),
+  notes: z.string().trim().max(200).optional(), sessionId: z.string().min(1).optional(),
 });
 const updatePurchaseSchema = z.object({ invoiceNumber: z.string().optional(), invoiceDate: z.string().refine(v => !isNaN(new Date(v).getTime()), "Fecha inválida").optional(), notes: z.string().optional() });
 
 export async function purchasesRoutes(fastify: FastifyInstance) {
   const service = new PurchaseService(fastify.prisma);
+  const payables = new PayablesService(fastify.prisma);
   const ro = [fastify.authenticate, fastify.authorize(["ADMIN", "MANAGER"])];
   const rw = [fastify.authenticate, fastify.authorize(["ADMIN", "MANAGER"])];
 
@@ -61,11 +71,45 @@ export async function purchasesRoutes(fastify: FastifyInstance) {
     const parsed = createPurchaseSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", issues: parsed.error.flatten() });
     try {
-      const { branchId, supplierId, invoiceNumber, invoiceDate, notes, lines } = parsed.data;
-      const invoice = await service.createPurchase(branchId, supplierId, invoiceNumber, invoiceDate, notes, lines, request.user.sub);
+      const { branchId, supplierId, invoiceNumber, invoiceDate, notes, lines, payment } = parsed.data;
+      const invoice = await service.createPurchase(branchId, supplierId, invoiceNumber, invoiceDate, notes, lines, request.user.sub, payment);
       return reply.status(201).send(invoice);
     } catch (err) { return handleError(err, reply, request); }
   });
+  // ---- Cuentas por pagar ----
+  fastify.get("/api/v1/payables", { preHandler: rw }, async (request, reply) => {
+    const parsed = payableQuery.safeParse(request.query);
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message });
+    const { branchId, status, supplierId } = parsed.data;
+    return payables.list(branchId ? [branchId] : request.user.branchIds, status, supplierId);
+  });
+  fastify.get("/api/v1/purchases/:id/payments", { preHandler: rw }, async (request) => {
+    const { id } = request.params as { id: string };
+    return payables.payments(id);
+  });
+  fastify.post("/api/v1/purchases/:id/payments", { preHandler: rw }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = paySchema.safeParse(request.body);
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message, issues: parsed.error.flatten() });
+    try {
+      return reply.status(201).send(await payables.pay(id, parsed.data, request.user.sub));
+    } catch (err) {
+      if (err instanceof PayableConflictError) return reply.status(409).send({ error: "PAYABLE_CONFLICT", message: err.message });
+      throw err;
+    }
+  });
+  fastify.put("/api/v1/purchases/:id/due-date", { preHandler: rw }, async (request, reply) => {
+    const { id } = request.params as { id: string };
+    const parsed = z.object({ dueDate: day.nullable() }).safeParse(request.body);
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message });
+    try {
+      return await payables.setDueDate(id, parsed.data.dueDate, request.user.sub);
+    } catch (err) {
+      if (err instanceof PayableConflictError) return reply.status(409).send({ error: "PAYABLE_CONFLICT", message: err.message });
+      throw err;
+    }
+  });
+
   fastify.patch("/api/v1/purchases/:id", { preHandler: rw }, async (request, reply) => {
     const { id } = request.params as { id: string };
     const parsed = updatePurchaseSchema.safeParse(request.body);

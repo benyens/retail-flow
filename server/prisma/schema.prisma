@@ -306,6 +306,8 @@ enum CashMovementConcept {
   OTHER
   /// Abono de un cliente a su cuenta de fiado (lo crea el sistema, no se elige a mano).
   ACCOUNT_PAYMENT
+  /// Pago a un proveedor con plata de la caja (lo crea el sistema).
+  SUPPLIER_PAYMENT
 }
 
 model CashMovement {
@@ -588,10 +590,15 @@ model PurchaseInvoice {
   createdAt     DateTime              @default(now())
   createdBy     String
   updatedAt     DateTime              @updatedAt
+  /// Vencimiento del pago al proveedor (null = contado).
+  dueDate       DateTime?
+  /// Lo pagado; por pagar = total − paidAmount. Solo sube con UPDATE condicionado.
+  paidAmount    Decimal               @default(0) @db.Decimal(12, 2)
 
-  branch   Branch         @relation(fields: [branchId], references: [id])
-  supplier Supplier       @relation(fields: [supplierId], references: [id])
+  branch   Branch            @relation(fields: [branchId], references: [id])
+  supplier Supplier          @relation(fields: [supplierId], references: [id])
   lines    PurchaseLine[]
+  payments SupplierPayment[]
 
   @@index([branchId, createdAt])
   @@map("purchase_invoices")
@@ -746,4 +753,23 @@ model DiscountApproval {
 
   @@index([cashierId, createdAt])
   @@map("discount_approvals")
+}
+
+/// Pago (total o parcial) de una factura de compra.
+model SupplierPayment {
+  id                String        @id @default(cuid())
+  purchaseInvoiceId String
+  amount            Decimal       @db.Decimal(12, 2)
+  method            PaymentMethod
+  paidAt            DateTime
+  notes             String?
+  /// Caja de la que salió el efectivo, si salió de una.
+  cashSessionId     String?
+  createdAt         DateTime      @default(now())
+  createdBy         String
+
+  purchaseInvoice PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+
+  @@index([purchaseInvoiceId])
+  @@map("supplier_payments")
 }

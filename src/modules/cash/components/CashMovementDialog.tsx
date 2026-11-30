@@ -22,8 +22,8 @@ interface CashMovementDialogProps {
   onCreated: () => void;
 }
 
-// ACCOUNT_PAYMENT no se elige a mano: lo crea el sistema al recibir un abono de fiado.
-const CONCEPT_LABELS: Record<Exclude<CashMovementConcept, "ACCOUNT_PAYMENT">, string> = {
+// ACCOUNT_PAYMENT y SUPPLIER_PAYMENT no se eligen a mano: los crea el sistema (abono de fiado, pago a proveedor).
+const CONCEPT_LABELS: Record<Exclude<CashMovementConcept, "ACCOUNT_PAYMENT" | "SUPPLIER_PAYMENT">, string> = {
   WITHDRAW_TO_SAFE: "Retiro a bóveda / caja fuerte",
   PETTY_CASH_EXPENSE: "Gasto de caja chica",
   ADVANCE_EMPLOYEE: "Adelanto a trabajador",
