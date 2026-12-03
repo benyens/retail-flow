@@ -7,7 +7,8 @@ const createCategorySchema = z.object({
   description: z.string().optional(),
   isActive: z.boolean().default(true),
 });
-const updateCategorySchema = createCategorySchema.partial();
+// zod 4 aplica los .default() dentro de .partial(): sin redefinir isActive, editar cualquier campo lo reactivaría.
+const updateCategorySchema = createCategorySchema.extend({ isActive: z.boolean() }).partial();
 
 export async function lookupsRoutes(fastify: FastifyInstance) {
   const service = new LookupService(fastify.prisma);

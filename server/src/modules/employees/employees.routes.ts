@@ -6,7 +6,8 @@ const employeeSchema = z.object({
   branchId: z.string().min(1), name: z.string().min(1), rut: z.string().min(1),
   position: z.string().min(1), isActive: z.boolean().default(true),
 });
-const employeePatchSchema = employeeSchema.partial();
+// zod 4 aplica los .default() dentro de .partial(): sin redefinir isActive, editar cualquier campo lo reactivaría.
+const employeePatchSchema = employeeSchema.extend({ isActive: z.boolean() }).partial();
 
 export async function employeesRoutes(fastify: FastifyInstance) {
   const service = new EmployeeService(fastify.prisma);

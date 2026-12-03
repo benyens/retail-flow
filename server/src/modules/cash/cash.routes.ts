@@ -3,20 +3,26 @@ import { z } from "zod";
 import { CashService, CashConflictError, DENOMINATIONS, countTotal } from "./cash.service.js";
 
 const pesos = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
-/** Conteo por denominación (opcional); si viene, tiene que sumar exactamente el monto. */
-const cashCount = z.record(z.enum(DENOMINATIONS), z.number().int().min(0).max(100_000)).optional();
-const matchesCount = (amount: number, count?: Partial<Record<string, number>>) => !count || countTotal(count) === amount;
-const countMessage = (amount: number, count?: Partial<Record<string, number>>) => ({
-  message: `El conteo de billetes suma ${pesos(count ? countTotal(count) : 0)} y el monto es ${pesos(amount)}`,
-});
+/**
+ * Conteo por denominación (opcional, solo las que se contaron); si viene, tiene que sumar
+ * exactamente el monto. `partialRecord`: en zod 4 un `record` con claves enum exige todas.
+ */
+const cashCount = z.partialRecord(z.enum(DENOMINATIONS), z.number().int().min(0).max(100_000)).optional();
+type Count = Partial<Record<string, number>> | undefined;
+/** Agrega el error si el conteo no suma el monto declarado. */
+const checkCount = (amount: number, count: Count, ctx: z.RefinementCtx) => {
+  if (count && countTotal(count) !== amount) {
+    ctx.addIssue({ code: "custom", path: ["count"], message: `El conteo de billetes suma ${pesos(countTotal(count))} y el monto es ${pesos(amount)}` });
+  }
+};
 const openSessionSchema = z.object({ cashRegisterId: z.string().min(1), initialFund: z.number().finite().nonnegative(), count: cashCount })
-  .refine((b) => matchesCount(b.initialFund, b.count), (b) => countMessage(b.initialFund, b.count));
+  .superRefine((b, ctx) => checkCount(b.initialFund, b.count, ctx));
 const closeSessionSchema = z.object({
   declaredCash: z.number().finite().nonnegative(), notes: z.string().max(500).optional(), count: cashCount,
   /** Total del cierre de la máquina de tarjetas (opcional). */
   cardDeclared: z.number().int("El total de la máquina va en pesos, sin decimales").min(0).max(1_000_000_000).optional(),
 })
-  .refine((b) => matchesCount(b.declaredCash, b.count), (b) => countMessage(b.declaredCash, b.count));
+  .superRefine((b, ctx) => checkCount(b.declaredCash, b.count, ctx));
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD)");
 const createMovementSchema = z.object({
   type: z.enum(["IN", "OUT"]),

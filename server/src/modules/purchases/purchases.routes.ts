@@ -8,7 +8,8 @@ const supplierSchema = z.object({
   name: z.string().min(1), rut: z.string().min(1), email: z.string().email().optional(),
   phone: z.string().optional(), address: z.string().optional(), isActive: z.boolean().default(true), businessLine: z.string().optional(),
 });
-const supplierPatchSchema = supplierSchema.partial();
+// zod 4 aplica los .default() dentro de .partial(): sin redefinir isActive, editar cualquier campo lo reactivaría.
+const supplierPatchSchema = supplierSchema.extend({ isActive: z.boolean() }).partial();
 // expiryDate opcional: crea un lote con vencimiento (ver stock/lot.service.ts).
 const purchaseLineSchema = z.object({ variantId: z.string().min(1), quantity: z.number().finite().positive(), unitCost: z.number().finite().nonnegative(), expiryDate: expiryDay.optional() });
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD)");

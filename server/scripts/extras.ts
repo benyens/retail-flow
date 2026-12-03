@@ -934,6 +934,23 @@ try {
     assert.equal(await app.prisma.auditLog.count({ where: { action: { in: ['REGISTER_STOCK_LOSS', 'VOID_STOCK_LOSS'] }, userId: mgrB.user.id } }), 2); checks++;
   }
 
+  // ---------------- Ediciones parciales (zod 4) ----------------
+  // zod 4 aplica los valores por defecto dentro de .partial(): editar un campo no debe reactivar nada.
+  {
+    const sup = await req(admin.token, 'POST', '/suppliers', { name: `${run} Proveedor pausado`, rut: `${run}-PP` }, 201);
+    await req(admin.token, 'PATCH', `/suppliers/${sup.id}`, { isActive: false });
+    const supEdited = await req(admin.token, 'PATCH', `/suppliers/${sup.id}`, { phone: '+56911111111' });
+    assert.deepEqual([supEdited.isActive, supEdited.phone, supEdited.name], [false, '+56911111111', `${run} Proveedor pausado`]); checks++;
+    const emp = await req(mgrB.token, 'POST', '/employees', { branchId: B.id, name: `${run} Ex empleado`, rut: `${run}-EE`, position: 'Reponedor' }, 201);
+    await req(mgrB.token, 'PATCH', `/employees/${emp.id}`, { isActive: false });
+    const empEdited = await req(mgrB.token, 'PATCH', `/employees/${emp.id}`, { position: 'Bodega' });
+    assert.deepEqual([empEdited.isActive, empEdited.position], [false, 'Bodega']); checks++;
+    const cat = await req(admin.token, 'POST', '/product-categories', { name: `${run} Categoría pausada`, description: 'Temporada' }, 201);
+    await req(admin.token, 'PATCH', `/product-categories/${cat.id}`, { isActive: false });
+    const catEdited = await req(admin.token, 'PATCH', `/product-categories/${cat.id}`, { name: `${run} Categoría pausada 2` });
+    assert.deepEqual([catEdited.isActive, catEdited.description], [false, 'Temporada']); checks++;
+  }
+
   console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
