@@ -14,7 +14,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Filter, exportCsv, localDay, selectClass } from "@/components/ui/data-tools";
 import { cn } from "@/lib/utils";
 
-const diffTone = (diff: number) => (Math.round(diff) === 0 ? "text-emerald-600" : diff > 0 ? "text-orange-600" : "text-destructive");
+const diffTone = (diff: number) => (Math.round(diff) === 0 ? "text-success" : diff > 0 ? "text-warning" : "text-destructive");
 const daysAgo = (n: number) => new Date(Date.parse(`${localDay()}T12:00:00Z`) - n * 86_400_000).toISOString().slice(0, 10);
 
 /** Historial de cierres de caja: cuánto se esperaba, cuánto se contó y la diferencia. */
@@ -78,7 +78,7 @@ export default function CashClosingsPage() {
         </CardContent></Card>
         <Card><CardContent className="pt-5">
           <p className="text-sm text-muted-foreground">Sobrantes ({extra.length})</p>
-          <p className={cn("text-2xl font-semibold tabular-nums mt-1", extra.length > 0 && "text-orange-600")}>{formatCurrency(sum(extra))}</p>
+          <p className={cn("text-2xl font-semibold tabular-nums mt-1", extra.length > 0 && "text-warning")}>{formatCurrency(sum(extra))}</p>
         </CardContent></Card>
       </div>
 
@@ -92,7 +92,7 @@ export default function CashClosingsPage() {
           <tbody>
             {rows.map((c) => (
               <tr key={c.id} className="border-t">
-                <td data-label="Cierre" className="p-3 whitespace-nowrap">{c.closedAt ? formatDateTime(c.closedAt) : "—"}</td>
+                <td data-label="Cierre" className="p-3 whitespace-nowrap">{c.closedAt ? formatDateTime(c.closedAt) : "–"}</td>
                 <td data-label="Caja" className="p-3">
                   <div className="min-w-0">
                     <span className="font-medium">{c.registerName}</span>

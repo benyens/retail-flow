@@ -201,7 +201,7 @@ export default function QuoteEditorPage() {
         <Link to="/cotizaciones" className="inline-flex items-center gap-1 text-sm text-muted-foreground hover:underline"><ArrowLeft className="h-4 w-4" aria-hidden="true" />Cotizaciones</Link>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-2xl font-bold flex items-center gap-2"><FileText className="h-6 w-6" aria-hidden="true" />{q ? `Cotización N° ${q.number}` : "Nueva cotización"}</h1>
-          {st && <span className={cn("rounded-full px-2.5 py-0.5 text-xs font-medium", st.tone)}>{st.label}</span>}
+          {st && <span className={cn("rounded-sm px-2 py-0.5 text-xs font-medium", st.tone)}>{st.label}</span>}
         </div>
         <p className="text-muted-foreground">{branch?.name ?? q?.branchName}{q ? ` · ${q.createdByName}` : ""}{fromId && !id ? " · copia de otra cotización" : ""}</p>
       </header>

@@ -154,7 +154,7 @@ export function CashCloseDialog({
                     </span>
                     <span
                       className={
-                        m.type === "IN" ? "text-green-600 font-medium" : "text-red-600 font-medium"
+                        m.type === "IN" ? "text-success font-medium" : "text-destructive font-medium"
                       }
                     >
                       {formatCurrency(m.amount)}
@@ -187,8 +187,8 @@ export function CashCloseDialog({
                     difference === 0
                       ? "font-semibold"
                       : difference > 0
-                      ? "font-semibold text-green-600"
-                      : "font-semibold text-red-600"
+                      ? "font-semibold text-success"
+                      : "font-semibold text-destructive"
                   }
                 >
                   {formatCurrency(difference)}

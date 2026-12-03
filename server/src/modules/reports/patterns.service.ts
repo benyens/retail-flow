@@ -62,7 +62,7 @@ export class PatternsService {
       const u = users.find((x) => x.id === id);
       const t = n(d?.tickets), total = Math.round(n(d?.sales));
       return {
-        userId: id, name: u?.name ?? "—", role: u?.role ?? "CASHIER",
+        userId: id, name: u?.name ?? "(sin nombre)", role: u?.role ?? "CASHIER",
         tickets: t, sales: total, average: t ? Math.round(total / t) : 0,
         discounts: Math.round(n(l?.discounts)), promoDiscounts: Math.round(n(l?.promos)),
         refunds: n(d?.refunds), refundsTotal: Math.round(n(d?.refunds_total)), voided: n(d?.voided),

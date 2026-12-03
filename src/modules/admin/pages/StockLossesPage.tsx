@@ -118,7 +118,7 @@ export default function StockLossesPage() {
             </CardContent></Card>
             <Card><CardContent className="pt-5">
               <p className="text-sm text-muted-foreground">Motivo principal</p>
-              <p className="text-lg font-semibold mt-1">{top ? LOSS_REASONS[top.reason].label : "—"}</p>
+              <p className="text-lg font-semibold mt-1">{top ? LOSS_REASONS[top.reason].label : "–"}</p>
               <p className="text-xs text-muted-foreground mt-1">{top && r.totals.value > 0 ? `${Math.round((top.value / r.totals.value) * 100)}% de lo perdido` : top ? `${top.count} ${top.count === 1 ? "baja" : "bajas"}` : "Sin mermas en el período"}</p>
             </CardContent></Card>
           </div>
@@ -331,7 +331,7 @@ function RegisterDialog({ open, branchId, onClose, onDone }: { open: boolean; br
                   </div>
                   <div className="flex items-center gap-2">
                     <Input aria-label={`Unidades de ${productLabel(l.variant)}`} inputMode="decimal" className="w-24 tabular-nums text-right" value={l.quantity} onChange={(e) => setQty(l.variant.id, e.target.value)} />
-                    <span className="w-24 text-right text-sm tabular-nums">{l.cost != null && Number.isFinite(l.q) && l.q > 0 ? formatCurrency(Math.round(l.q * l.cost)) : "—"}</span>
+                    <span className="w-24 text-right text-sm tabular-nums">{l.cost != null && Number.isFinite(l.q) && l.q > 0 ? formatCurrency(Math.round(l.q * l.cost)) : "–"}</span>
                     <Button type="button" variant="ghost" size="icon" aria-label={`Quitar ${productLabel(l.variant)}`} onClick={() => remove(l.variant.id)}><X className="h-4 w-4" aria-hidden="true" /></Button>
                   </div>
                 </li>

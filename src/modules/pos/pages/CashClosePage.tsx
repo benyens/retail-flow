@@ -16,7 +16,7 @@ import { parsePesos } from "@/utils/expenses";
 import type { CashSession, CashSessionSummary } from "@/types";
 import { cn } from "@/lib/utils";
 
-const diffTone = (diff: number) => (Math.round(diff) === 0 ? "text-emerald-600" : diff > 0 ? "text-orange-600" : "text-red-600");
+const diffTone = (diff: number) => (Math.round(diff) === 0 ? "text-success" : diff > 0 ? "text-warning" : "text-destructive");
 
 /**
  * Cierre de caja: resumen de la sesión, conteo de billetes y monedas (o el total escrito),
@@ -56,7 +56,7 @@ export default function CashClosePage() {
       <div className="min-h-full flex items-center justify-center p-4">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
-            <CheckCircle2 className="mx-auto h-12 w-12 text-emerald-600 mb-2" aria-hidden="true" />
+            <CheckCircle2 className="mx-auto h-12 w-12 text-success mb-2" aria-hidden="true" />
             <CardTitle>Caja cerrada</CardTitle>
             <CardDescription>{formatDateTime(closed.closedAt ?? new Date().toISOString())}</CardDescription>
           </CardHeader>
@@ -166,7 +166,7 @@ export default function CashClosePage() {
                           <tr key={m.id} className="border-t">
                             <td className="px-2 py-1 text-[11px] whitespace-nowrap">{formatDateTime(m.createdAt)}</td>
                             <td className="px-2 py-1">{getCashMovementConceptLabel(m.concept)}{m.reason ? ` · ${m.reason}` : ""}</td>
-                            <td className={cn("px-2 py-1 text-right tabular-nums", m.type === "OUT" && "text-red-600")}>{m.type === "OUT" ? "−" : "+"}{formatCurrency(m.amount)}</td>
+                            <td className={cn("px-2 py-1 text-right tabular-nums", m.type === "OUT" && "text-destructive")}>{m.type === "OUT" ? "−" : "+"}{formatCurrency(m.amount)}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -214,7 +214,7 @@ export default function CashClosePage() {
                   <div className="rounded-md border p-3" id="card-close-diff">
                     <p className="text-xs text-muted-foreground">Diferencia (máquina − sistema)</p>
                     <p className={cn("text-lg font-semibold tabular-nums", cardEntered && !cardInvalid ? diffTone(cardDiff) : "text-muted-foreground")} data-testid="card-difference">
-                      {cardEntered && !cardInvalid ? cardDifferenceLabel(cardDiff, formatCurrency) : "—"}
+                      {cardEntered && !cardInvalid ? cardDifferenceLabel(cardDiff, formatCurrency) : "–"}
                     </p>
                   </div>
                 </div>

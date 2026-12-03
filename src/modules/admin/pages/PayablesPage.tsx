@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 
 type Show = "pending" | "overdue" | "all";
 const METHODS: SupplierPaymentMethod[] = ["TRANSFER", "CASH", "CHECK", "CARD", "OTHER"];
-const fmtDay = (d?: string) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("es-CL") : "—");
+const fmtDay = (d?: string) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString("es-CL") : "–");
 const errorMessage = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** Facturas de compra con saldo: qué se le debe a cada proveedor y cuándo vence. */

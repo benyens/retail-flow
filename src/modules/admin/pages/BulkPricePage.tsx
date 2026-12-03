@@ -29,7 +29,7 @@ const RULES: Record<Rule, string> = {
   minus: "Restar un monto",
   markup: "Según costo + recargo %",
 };
-const pct = (n: number | null) => (n == null ? "—" : `${n.toLocaleString("es-CL", { maximumFractionDigits: 1 })}%`);
+const pct = (n: number | null) => (n == null ? "–" : `${n.toLocaleString("es-CL", { maximumFractionDigits: 1 })}%`);
 /** "5", "5,5", "1.000" → número (siempre positivo: el sentido lo da la regla). */
 function parseValue(text: string) {
   let t = text.replace(/[\s$%]/g, "");
@@ -261,7 +261,7 @@ export default function BulkPricePage() {
                           {r.supplier && <span className="block text-xs text-muted-foreground">{r.supplier}</span>}
                         </div>
                       </td>
-                      <td data-label="Costo neto" className="p-3 text-right tabular-nums">{r.cost != null ? formatCurrency(r.cost) : "—"}</td>
+                      <td data-label="Costo neto" className="p-3 text-right tabular-nums">{r.cost != null ? formatCurrency(r.cost) : "–"}</td>
                       <td data-label="Precio actual" className="p-3 text-right tabular-nums">{formatCurrency(r.current)}</td>
                       <td data-label="Precio nuevo" className="p-3 text-right">
                         <div className="flex flex-col items-end gap-0.5">

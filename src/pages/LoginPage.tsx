@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
-import { Store, Lock, Mail } from 'lucide-react';
+import { Lock, Mail } from 'lucide-react';
 import { toast } from 'sonner';
 
 export default function LoginPage() {
@@ -17,23 +17,23 @@ export default function LoginPage() {
     e.preventDefault();
     try {
       await login(email, password);
-      toast.success('Bienvenido al sistema');
+      toast.success('Sesión iniciada');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Error de autenticación');
     }
   };
 
   return (
-    <div className="min-h-dvh flex items-center justify-center bg-gradient-to-br from-sidebar to-sidebar-accent p-4">
-      <Card className="w-full max-w-md animate-scale-in">
-        <CardHeader className="text-center space-y-4">
-          <div className="mx-auto w-16 h-16 bg-primary rounded-2xl flex items-center justify-center">
-            <Store className="w-8 h-8 text-primary-foreground" aria-hidden="true" />
-          </div>
-          <div>
-            <h1 className="text-2xl font-semibold leading-none tracking-tight">Sistema POS</h1>
-            <CardDescription>Ingrese sus credenciales para continuar</CardDescription>
-          </div>
+    <main className="min-h-dvh flex flex-col items-center justify-center bg-background p-4">
+      {/* Nombre del sistema como texto: no hay logo (DESIGN.md). */}
+      <div className="w-full max-w-md mb-5 px-1">
+        <p className="text-3xl font-bold tracking-tight">Retail Flow</p>
+        <p className="text-muted-foreground">Caja, inventario y compras del local.</p>
+      </div>
+      <Card className="w-full max-w-md">
+        <CardHeader className="space-y-1.5">
+          <h1 className="text-xl font-semibold leading-none">Iniciar sesión</h1>
+          <CardDescription>Entra con tu correo y tu contraseña.</CardDescription>
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSubmit} className="space-y-4">
@@ -85,6 +85,6 @@ export default function LoginPage() {
           </div>}
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }

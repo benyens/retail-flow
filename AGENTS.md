@@ -144,7 +144,17 @@ Corre ambos después de cualquier cambio. Hay más pruebas de integración en `s
 - `/admin/devoluciones-proveedor` (`SupplierReturnsPage`, "Devoluciones a proveedor", ADMIN/MANAGER; también "Devolver" en cada factura de `/admin/facturas`, que abre el diálogo con `?factura=`): período, local o todos, proveedor, tarjetas (devuelto con IVA, descontado de facturas, a favor, IVA devuelto), tabla `table-cards` con CSV. "Nueva devolución": proveedor, factura de origen (con saldo o pagada) o sin factura, motivo con botones, líneas desde lo que queda por devolver de la factura o con `ProductPicker`, costo neto editable (`parseNum` acepta "1.290" y "833.33"), N° de nota de crédito y nota; muestra neto, IVA, total y cuánto se descuenta o queda a favor (`returnTotals` de `utils/supplierReturns.ts`). Detalle con "Anular" (confirma) e "Imprimir guía" → `/devolucion-proveedor/:id/imprimir` (`SupplierReturnPrintPage`, A4, firmas de quien entrega y quien recibe). En IVA del mes, filas de devoluciones y crédito fiscal.
 - `/admin/por-pagar` (`PayablesPage`): saldo por proveedor, vencidas, pagar (total o parcial, opcionalmente desde la caja), historial y cambio de vencimiento. El ingreso de facturas pregunta si quedó pagada o a crédito. Inicio avisa facturas vencidas (`Dashboard.payables`).
 - `formatCurrency` muestra los negativos como `−$9.000` (Intl es-CL daría `$-9.000`).
-- Instalar dependencias del frontend en entornos sin acceso a `cdn.sheetjs.com` falla por `xlsx`; en Vercel funciona normal.
+- Instalar dependencias del frontend en entornos sin acceso a `cdn.sheetjs.com` falla por `xlsx`; en Vercel funciona normal. Para trabajar igual: cambiar `xlsx` a `0.18.5` del registro npm en `package.json` y `package-lock.json`, instalar y devolver ambos archivos como estaban (`git checkout`).
+
+## Diseño (antislop, desde 2026-12-03)
+
+- `DESIGN.md` manda: paleta tinta, papel, verde (`--primary`, también foco y "todo bien") y amarillo `--promo` solo para promociones; IBM Plex Sans y Atkinson Hyperlegible Mono autoalojadas en `src/assets/fonts` (nada de Google Fonts); radios 4/6/8 px; sin sombra en tarjetas; solo tema claro. La auditoría que llevó a esto está en `anti-slop/audit-001-2026-12-03.md`.
+- Usa tokens (`text-success`, `bg-warning/10 text-warning`, `text-destructive`, `bg-secondary`), no colores fijos de Tailwind (`text-red-500`, `bg-sky-100`, blanco sobre ámbar): los fijos fallaban contraste. Los tonos 50 a 900 de `amber`/`emerald`/`red` solo en avisos, con texto 700 o más oscuro.
+- Promociones con la clase `tag-promo` (fleje amarillo) en la lista del POS, el carrito y Promociones. Los totales del carrito van bajo `receipt-cut` (línea punteada).
+- Menú: `NAV` en `Sidebar.tsx`, en grupos con nombre (`managers` = ADMIN/MANAGER, `adminOnly` = solo ADMIN). Un destino nuevo va en su grupo.
+- Accesibilidad: nada de `div` con clic ni botones anidados (la fila del POS agrega con el `::after` del botón «Agregar», que se estira sobre la fila); todo control con nombre (`aria-label` o `label` asociado) y cada pantalla con un `h1`. axe-core (WCAG 2 A/AA) sobre las 42 pantallas dio 0 violaciones: mantenlo así.
+- `Button` deshabilitado muestra `cursor-not-allowed` y no lleva `pointer-events-none`: un clic sobre un botón deshabilitado ya no llega al contenedor.
+- Los avisos (sonner) salen arriba al centro: abajo tapaban Pagar y los totales.
 
 ## Qué NO hacer
 

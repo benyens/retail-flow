@@ -23,7 +23,7 @@ const DAY = 86_400_000;
 
 function StatusBadge({ status }: { status: WarrantyClaimStatus }) {
   const s = CLAIM_STATUS[status];
-  return <span className={cn("inline-block whitespace-nowrap rounded-full px-2 py-0.5 text-xs font-medium", s.tone)}>{s.label}</span>;
+  return <span className={cn("inline-block whitespace-nowrap rounded-sm px-2 py-0.5 text-xs font-medium", s.tone)}>{s.label}</span>;
 }
 
 function WarrantyBadge({ line }: { line: { inWarranty: boolean; warrantyUntil?: string; daysLeft?: number; warrantyMonths?: number } }) {

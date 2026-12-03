@@ -4,9 +4,9 @@ import type { WarrantyClaimStatus, WarrantyResolution } from "@/types";
 export const normalizeSerial = (s: string) => s.trim().replace(/\s+/g, " ").toUpperCase();
 
 export const CLAIM_STATUS: Record<WarrantyClaimStatus, { label: string; tone: string }> = {
-  RECEIVED: { label: "Recibido", tone: "bg-sky-100 text-sky-800 dark:bg-sky-950 dark:text-sky-200" },
-  IN_REPAIR: { label: "En revisión", tone: "bg-amber-100 text-amber-800 dark:bg-amber-950 dark:text-amber-200" },
-  READY: { label: "Listo para entregar", tone: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" },
+  RECEIVED: { label: "Recibido", tone: "bg-secondary text-secondary-foreground" },
+  IN_REPAIR: { label: "En revisión", tone: "bg-warning/10 text-warning" },
+  READY: { label: "Listo para entregar", tone: "bg-success/10 text-success" },
   DELIVERED: { label: "Entregado", tone: "bg-muted text-muted-foreground" },
   CANCELLED: { label: "Anulado", tone: "bg-muted text-muted-foreground line-through" },
 };

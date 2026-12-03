@@ -199,7 +199,7 @@ function Row({ item: i, checked, onCheck }: { item: DeadStockItem; checked: bool
         {i.soldElsewhere.length
           ? <div>{i.soldElsewhere.slice(0, 2).map((s) => <p key={s.branchId}><span className="font-medium">{s.branchName}</span> · {qty(s.units)} u.</p>)}
               {i.soldElsewhere.length > 2 && <p className="text-xs text-muted-foreground">y {i.soldElsewhere.length - 2} más</p>}</div>
-          : <span className="text-muted-foreground">—</span>}
+          : <span className="text-muted-foreground">–</span>}
       </td>
     </tr>
   );

@@ -33,10 +33,10 @@ export const addDays = (day: string, n: number) => new Date(Date.parse(`${day}T1
 export const fmtDay = (day: string) => new Date(`${day}T12:00:00`).toLocaleDateString("es-CL");
 
 export function quoteStatus(q: Pick<QuoteSummary, "status" | "expired">): { label: string; tone: string } {
-  if (q.status === "SOLD") return { label: "Vendida", tone: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" };
+  if (q.status === "SOLD") return { label: "Vendida", tone: "bg-success/10 text-success" };
   if (q.status === "CANCELLED") return { label: "Anulada", tone: "bg-muted text-muted-foreground" };
-  if (q.expired) return { label: "Vencida", tone: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200" };
-  return { label: "Vigente", tone: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200" };
+  if (q.expired) return { label: "Vencida", tone: "bg-warning/10 text-warning" };
+  return { label: "Vigente", tone: "bg-secondary text-secondary-foreground" };
 }
 
 const qty = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 3 });

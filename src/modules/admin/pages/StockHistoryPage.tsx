@@ -134,7 +134,7 @@ export default function StockHistoryPage() {
           {h.byType.length > 0 && (
             <ul className="flex flex-wrap gap-2 text-sm" aria-label="Por tipo de movimiento">
               {h.byType.map((t) => (
-                <li key={t.type} className="rounded-full border px-3 py-1">
+                <li key={t.type} className="rounded-md border px-3 py-1">
                   <span className="font-medium">{TYPE_LABEL[t.type]}</span>{" "}
                   <span className="tabular-nums text-muted-foreground">
                     {[t.in ? `+${qty.format(t.in)}` : "", t.out ? `−${qty.format(t.out)}` : ""].filter(Boolean).join(" / ")} · {t.count}

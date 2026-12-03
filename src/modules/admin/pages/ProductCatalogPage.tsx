@@ -711,69 +711,41 @@ export default function ProductCatalogPage() {
               {filteredProducts.map((p) => {
                 const isActive =
                   p.id === selectedProductId;
+                // La fila tiene dos acciones separadas (elegir y eliminar): nunca un
+                // botón dentro de otro.
                 return (
-                  <button
+                  <div
                     key={p.id}
-                    type="button"
-                    onClick={() =>
-                      handleSelectProduct(p)
-                    }
                     className={cn(
-                      "w-full flex items-center justify-between rounded-md px-3 py-2 text-left text-sm border transition-colors",
+                      "flex items-center gap-1 rounded-md border pr-1 transition-colors",
                       isActive
-                        ? "bg-primary text-primary-foreground border-primary"
-                        : "bg-background hover:bg-muted border-border"
+                        ? "border-primary bg-primary/10"
+                        : "bg-card hover:bg-muted border-border"
                     )}
                   >
-                    <div>
-                      <div className="font-medium truncate">
+                    <button
+                      type="button"
+                      aria-current={isActive ? "true" : undefined}
+                      onClick={() => handleSelectProduct(p)}
+                      className="flex-1 min-w-0 rounded-md px-3 py-2 text-left text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <span className={cn("block truncate", isActive ? "font-semibold" : "font-medium")}>
                         {p.name}
-                      </div>
-                      <div
-                        className={cn(
-                          "text-xs",
-                          isActive
-                            ? "text-primary-foreground/80"
-                            : "text-muted-foreground"
-                        )}
-                      >
+                      </span>
+                      <span className="block text-xs text-muted-foreground">
                         {p.category || "Sin categoría"}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 ml-2">
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className={cn(
-                          "h-7 w-7",
-                          isActive
-                            ? "text-primary-foreground/90 hover:bg-primary-foreground/10"
-                            : "text-muted-foreground hover:bg-muted/70"
-                        )}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleSelectProduct(p);
-                        }}
-                      >
-                        <Edit2 className="w-3 h-3" />
-                      </Button>
-                      <Button
-                        size="icon"
-                        variant="ghost"
-                        className={cn(
-                          "h-7 w-7 text-red-600 hover:text-red-700",
-                          isActive &&
-                            "hover:bg-primary-foreground/10"
-                        )}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleDeleteProduct(p);
-                        }}
-                      >
-                        <Trash2 className="w-3 h-3" />
-                      </Button>
-                    </div>
-                  </button>
+                      </span>
+                    </button>
+                    <Button
+                      size="icon"
+                      variant="ghost"
+                      className="h-9 w-9 shrink-0 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      aria-label={`Eliminar ${p.name}`}
+                      onClick={() => handleDeleteProduct(p)}
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden="true" />
+                    </Button>
+                  </div>
                 );
               })}
 
@@ -822,8 +794,8 @@ export default function ProductCatalogPage() {
                   />
                 </div>
                 <div className="space-y-1.5">
-                  <label className="text-xs font-medium flex items-center gap-1">
-                    <Tag className="w-3 h-3" />
+                  <label id="pc-category-label" className="text-xs font-medium flex items-center gap-1">
+                    <Tag className="w-3 h-3" aria-hidden="true" />
                     Categoría
                   </label>
                   <div className="flex gap-2 items-end">
@@ -838,7 +810,7 @@ export default function ProductCatalogPage() {
                         }))
                       }
                     >
-                      <SelectTrigger className="h-9 text-xs">
+                      <SelectTrigger className="h-9 text-xs" aria-labelledby="pc-category-label">
                         <SelectValue placeholder="Seleccionar categoría" />
                       </SelectTrigger>
                       <SelectContent>
@@ -855,12 +827,13 @@ export default function ProductCatalogPage() {
                       variant="outline"
                       size="icon"
                       className="h-9 w-9"
+                      aria-label="Nueva categoría"
                       onClick={() => {
                         setNewCategoryName("");
                         setIsCategoryDialogOpen(true);
                       }}
                     >
-                      <Plus className="w-3 h-3" />
+                      <Plus className="w-4 h-4" aria-hidden="true" />
                     </Button>
                   </div>
                 </div>
@@ -909,6 +882,7 @@ export default function ProductCatalogPage() {
               <div className="flex items-center justify-between gap-4 border-t pt-3 mt-2">
                 <div className="flex items-center gap-2">
                   <Switch
+                    aria-labelledby="pc-variants-label"
                     checked={productForm.hasVariants}
                     onCheckedChange={(checked) =>
                       setProductForm((prev) => ({
@@ -918,7 +892,7 @@ export default function ProductCatalogPage() {
                     }
                   />
                   <div className="text-xs">
-                    <div className="font-medium">
+                    <div id="pc-variants-label" className="font-medium">
                       Este producto tiene variantes
                     </div>
                     <div className="text-muted-foreground">
@@ -1091,7 +1065,7 @@ export default function ProductCatalogPage() {
                             <TableCell className="text-xs font-mono">
                               {cost != null
                                 ? formatCurrency(cost)
-                                : "—"}
+                                : "–"}
                             </TableCell>
                             <TableCell className="text-xs">
                               {Object.entries(
@@ -1108,26 +1082,28 @@ export default function ProductCatalogPage() {
                                 <Button
                                   size="icon"
                                   variant="ghost"
-                                  className="h-7 w-7"
+                                  className="h-9 w-9"
+                                  aria-label={`Editar variante ${v.sku}`}
                                   onClick={() =>
                                     handleSelectVariant(
                                       v
                                     )
                                   }
                                 >
-                                  <Edit2 className="w-3 h-3" />
+                                  <Edit2 className="w-4 h-4" aria-hidden="true" />
                                 </Button>
                                 <Button
                                   size="icon"
                                   variant="ghost"
-                                  className="h-7 w-7 text-red-600 hover:text-red-700"
+                                  className="h-9 w-9 text-destructive hover:text-destructive hover:bg-destructive/10"
+                                  aria-label={`Eliminar variante ${v.sku}`}
                                   onClick={() =>
                                     handleDeleteVariant(
                                       v
                                     )
                                   }
                                 >
-                                  <Trash2 className="w-3 h-3" />
+                                  <Trash2 className="w-4 h-4" aria-hidden="true" />
                                 </Button>
                               </div>
                             </TableCell>
@@ -1222,8 +1198,8 @@ export default function ProductCatalogPage() {
 
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
                     <div className="space-y-1">
-                      <label className="text-xs flex items-center gap-1">
-                        <Layers className="w-3 h-3" />
+                      <label id="pc-group-label" className="text-xs flex items-center gap-1">
+                        <Layers className="w-3 h-3" aria-hidden="true" />
                         Producto base mayorista (grupo)
                       </label>
                       <div className="flex items-end gap-2">
@@ -1238,7 +1214,7 @@ export default function ProductCatalogPage() {
                             }))
                           }
                         >
-                          <SelectTrigger className="h-8 text-xs">
+                          <SelectTrigger className="h-8 text-xs" aria-labelledby="pc-group-label">
                             <SelectValue placeholder="Seleccionar grupo" />
                           </SelectTrigger>
                           <SelectContent>
@@ -1257,6 +1233,7 @@ export default function ProductCatalogPage() {
                           variant="outline"
                           size="icon"
                           className="h-8 w-8"
+                          aria-label="Nuevo producto base mayorista"
                           onClick={() => {
                             setNewGroupName(
                               selectedProduct

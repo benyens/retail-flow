@@ -987,13 +987,13 @@ export default function PurchaseEntryPage() {
                             />
                           </td>
                           <td data-label="Subtotal" className="px-3 py-2 text-right">
-                            <span className="font-mono">{sub > 0 ? formatCurrency(sub) : "—"}</span>
+                            <span className="font-mono">{sub > 0 ? formatCurrency(sub) : "–"}</span>
                           </td>
                           <td data-label="" className="px-3 py-2 text-right">
                             <Button
                               size="sm"
                               variant="ghost"
-                              className="text-red-600"
+                              className="text-destructive"
                               onClick={() =>
                                 handleRemoveLine(l.id)
                               }

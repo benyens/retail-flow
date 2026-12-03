@@ -3,7 +3,7 @@ import { Monitor, Lock, CircleCheck } from "lucide-react";
 import { apiClient } from "@/api";
 import { useApp } from "@/state/AppContext";
 import { formatCurrency, formatDateTime } from "@/utils/format";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 
 /**
@@ -26,11 +26,16 @@ export default function RegisterGate({ children }: { children: React.ReactNode }
     <div className="p-4 md:p-8 max-w-2xl">
       <Card>
         <CardHeader>
-          <CardTitle className="flex items-center gap-2"><Monitor className="h-5 w-5" aria-hidden="true" />Elige una caja</CardTitle>
+          <h1 className="text-2xl font-semibold leading-none flex items-center gap-2"><Monitor className="h-5 w-5" aria-hidden="true" />Elige una caja</h1>
           <CardDescription>Para vender, registrar movimientos o cerrar necesitas una caja de {selectedBranch?.name}.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
           {open.isPending && <p role="status" className="text-sm text-muted-foreground">Cargando cajas…</p>}
+          {open.isError && (
+            <p role="alert" className="text-sm text-destructive">
+              No se pudo cargar qué cajas están abiertas. Revisa la conexión y toca «Actualizar».
+            </p>
+          )}
           {!open.isPending && active.length === 0 && <p className="text-sm text-muted-foreground">Esta sucursal no tiene cajas activas.</p>}
           {!open.isPending && active.map((r) => {
             const session = open.data?.find((s) => s.cashRegisterId === r.id);
@@ -40,7 +45,7 @@ export default function RegisterGate({ children }: { children: React.ReactNode }
                 key={r.id}
                 type="button"
                 onClick={() => setSelectedCashRegister(r)}
-                className="w-full text-left rounded-lg border p-3 hover:border-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center justify-between gap-3"
+                className="w-full text-left rounded-lg border bg-card p-3 min-h-11 hover:border-primary hover:bg-accent/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring flex items-center justify-between gap-3"
               >
                 <div className="min-w-0">
                   <p className="font-medium">{r.name}</p>
@@ -56,7 +61,7 @@ export default function RegisterGate({ children }: { children: React.ReactNode }
                 {session && (
                   <div className="text-right shrink-0 tabular-nums">
                     <p className="font-semibold">{formatCurrency(session.salesNet)}</p>
-                    <p className="text-xs text-muted-foreground">{session.salesCount} ventas</p>
+                    <p className="text-xs text-muted-foreground">{session.salesCount} {session.salesCount === 1 ? 'venta' : 'ventas'}</p>
                   </div>
                 )}
               </button>

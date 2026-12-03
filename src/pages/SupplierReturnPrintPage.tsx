@@ -49,7 +49,7 @@ export default function SupplierReturnPrintPage() {
           <section className="py-4 border-b border-black/20 grid gap-1 sm:grid-cols-2">
             <p><span className="text-black/60">Proveedor:</span> {r.supplierName}</p>
             <p><span className="text-black/60">RUT:</span> {r.supplierRut}</p>
-            <p><span className="text-black/60">Factura de origen:</span> {r.invoiceNumber ?? "—"}</p>
+            <p><span className="text-black/60">Factura de origen:</span> {r.invoiceNumber ?? "–"}</p>
             <p><span className="text-black/60">Motivo:</span> {returnReasonLabel(r.reason)}</p>
             {r.creditNoteNumber && <p><span className="text-black/60">Nota de crédito:</span> {r.creditNoteNumber}</p>}
             {r.notes && <p className="sm:col-span-2 break-words"><span className="text-black/60">Detalle:</span> {r.notes}</p>}

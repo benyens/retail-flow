@@ -26,7 +26,7 @@ const fmtQty = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 3 });
 
 function StatusBadge({ row }: { row: StockRow }) {
   if (row.quantity <= 0) return <Badge variant="destructive">Sin stock</Badge>;
-  if (isLowStock(row)) return <Badge className="bg-amber-500 hover:bg-amber-500 text-white">Por reponer</Badge>;
+  if (isLowStock(row)) return <Badge className="border-transparent bg-warning/10 text-warning hover:bg-warning/10">Por reponer</Badge>;
   return null;
 }
 
@@ -220,7 +220,7 @@ export default function StockPage() {
                   <TableCell className="text-muted-foreground">{row.variantLabel}</TableCell>
                   <TableCell className="text-muted-foreground font-mono text-xs">{row.sku}</TableCell>
                   <TableCell className={cn("text-right font-semibold tabular-nums", row.quantity <= 0 && "text-destructive")}>{fmtQty.format(row.quantity)}</TableCell>
-                  <TableCell className="text-right tabular-nums text-muted-foreground">{row.minQuantity == null ? "—" : fmtQty.format(row.minQuantity)}</TableCell>
+                  <TableCell className="text-right tabular-nums text-muted-foreground">{row.minQuantity == null ? "–" : fmtQty.format(row.minQuantity)}</TableCell>
                   <TableCell><StatusBadge row={row} /></TableCell>
                   <TableCell className="text-right whitespace-nowrap">
                     <Button variant="ghost" size="sm" onClick={() => openMin(row)} aria-label={`Stock mínimo de ${row.productName}`}>
@@ -245,7 +245,7 @@ export default function StockPage() {
           <form className="space-y-4" onSubmit={(e) => { e.preventDefault(); handleSubmitAdjustment(); }}>
             <DialogHeader>
               <DialogTitle>Ajustar stock</DialogTitle>
-              <DialogDescription>{adjustTarget?.productName} {adjustTarget?.variantLabel} — stock actual: {adjustTarget ? fmtQty.format(adjustTarget.quantity) : ""}</DialogDescription>
+              <DialogDescription>{adjustTarget?.productName} {adjustTarget?.variantLabel} · stock actual: {adjustTarget ? fmtQty.format(adjustTarget.quantity) : ""}</DialogDescription>
             </DialogHeader>
             <div className="space-y-1">
               <Label htmlFor="adjust-qty">Cantidad (positiva suma, negativa resta)</Label>

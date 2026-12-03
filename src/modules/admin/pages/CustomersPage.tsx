@@ -110,7 +110,7 @@ export default function CustomersPage() {
                   </td>
                   <td data-label="Cupo" className="p-3 text-right tabular-nums">{c.creditLimit != null ? formatCurrency(c.creditLimit) : <span className="text-muted-foreground">Sin fiado</span>}</td>
                   <td data-label="Debe" className={cn("p-3 text-right tabular-nums font-medium", debt > 0 && "text-destructive", debt < 0 && "text-success")}>{debt < 0 ? `A favor ${formatCurrency(-debt)}` : formatCurrency(debt)}</td>
-                  <td data-label="Disponible" className="p-3 text-right tabular-nums">{c.creditLimit != null ? formatCurrency(Math.max(0, c.creditLimit - debt)) : "—"}</td>
+                  <td data-label="Disponible" className="p-3 text-right tabular-nums">{c.creditLimit != null ? formatCurrency(Math.max(0, c.creditLimit - debt)) : "–"}</td>
                   <td data-label="" className="p-3 text-right">
                     <div className="flex justify-end gap-2">
                       <Button size="sm" variant="outline" onClick={() => setEditing(c)}>Editar</Button>
@@ -184,7 +184,7 @@ function AccountDialog({ customerId, branchId, sessionId, onClose, onChanged }: 
           <div className="space-y-4">
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-sm">
               <div className="rounded-lg border p-3"><p className="text-muted-foreground">Debe</p><p className={cn("text-xl font-semibold tabular-nums", debt > 0 && "text-destructive")}>{debt < 0 ? `A favor ${formatCurrency(-debt)}` : formatCurrency(debt)}</p></div>
-              <div className="rounded-lg border p-3"><p className="text-muted-foreground">Disponible</p><p className="text-xl font-semibold tabular-nums">{c.creditLimit != null ? formatCurrency(Math.max(0, c.creditLimit - debt)) : "—"}</p></div>
+              <div className="rounded-lg border p-3"><p className="text-muted-foreground">Disponible</p><p className="text-xl font-semibold tabular-nums">{c.creditLimit != null ? formatCurrency(Math.max(0, c.creditLimit - debt)) : "–"}</p></div>
               <div className="rounded-lg border p-3 col-span-2 sm:col-span-1 space-y-1">
                 <Label htmlFor="cupo">Cupo de fiado</Label>
                 <div className="flex gap-2">

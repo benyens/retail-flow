@@ -360,7 +360,7 @@ export default function WholesalePage() {
                         <tbody>
                           {groupTiers.map((t) => {
                             // calcular margen solo si tenemos costo
-                            let marginText = "—";
+                            let marginText = "–";
                             if (groupMaxCost && groupMaxCost > 0) {
                               const diff = t.unitPrice - groupMaxCost; // $ que se gana por unidad
                               const pct = (diff / groupMaxCost) * 100; // % sobre el costo
@@ -387,7 +387,7 @@ export default function WholesalePage() {
                                   <Button
                                     size="sm"
                                     variant="ghost"
-                                    className="text-red-600"
+                                    className="text-destructive"
                                     onClick={() => handleDelete(t)}
                                   >
                                     Eliminar
@@ -506,6 +506,7 @@ export default function WholesalePage() {
             </p>
             <Input
               type="file"
+              aria-label="Archivo de escalones mayoristas (Excel o CSV)"
               accept=".xlsx,.xls,.csv"
               onChange={async (e) => {
                 const file = e.target.files?.[0];

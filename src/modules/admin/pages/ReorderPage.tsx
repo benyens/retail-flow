@@ -43,7 +43,7 @@ export default function ReorderPage() {
   const cost = (g: ReorderGroup) => chosen(g).reduce((s, i) => s + (i.unitCost == null ? 0 : Math.round(i.unitCost * amount(i))), 0);
 
   const orderText = (g: ReorderGroup) => [
-    `Pedido para ${g.supplierId ? g.supplierName : "proveedor"} — ${selectedBranch.name} (${new Date().toLocaleDateString("es-CL")})`,
+    `Pedido para ${g.supplierId ? g.supplierName : "proveedor"} · ${selectedBranch.name} (${new Date().toLocaleDateString("es-CL")})`,
     ...chosen(g).map((i) => `• ${qty.format(amount(i))} ${i.unit === "UN" ? "×" : i.unit.toLowerCase()} ${i.name}${i.barcode ? ` (${i.barcode})` : ` (${i.sku})`}`),
     "¡Gracias!",
   ].join("\n");
@@ -132,9 +132,9 @@ export default function ReorderPage() {
                           <td data-label="Stock" className="p-2 text-right tabular-nums">
                             <span>{qty.format(i.stock)}{i.incoming > 0 && <span className="text-muted-foreground"> +{qty.format(i.incoming)} en camino</span>}</span>
                           </td>
-                          <td data-label="Vende al día" className="p-2 text-right tabular-nums">{i.soldUnits > 0 ? qty.format(i.dailyRate) : "—"}</td>
+                          <td data-label="Vende al día" className="p-2 text-right tabular-nums">{i.soldUnits > 0 ? qty.format(i.dailyRate) : "–"}</td>
                           <td data-label="Alcanza" className={cn("p-2 text-right tabular-nums", i.daysLeft != null && i.daysLeft < 3 && "text-destructive font-medium")}>
-                            {i.daysLeft == null ? "—" : i.daysLeft === 0 ? "Agotado" : `${i.daysLeft} días`}
+                            {i.daysLeft == null ? "–" : i.daysLeft === 0 ? "Agotado" : `${i.daysLeft} días`}
                           </td>
                           <td data-label="Pedir" className="p-2 text-right">
                             <Input aria-label={`Cantidad a pedir de ${i.name}`} inputMode="decimal" className="w-20 h-8 text-right tabular-nums ml-auto" disabled={off}
@@ -143,7 +143,7 @@ export default function ReorderPage() {
                                 setEdits((prev) => ({ ...prev, [i.variantId]: Number.isFinite(n) && n >= 0 ? n : 0 }));
                               }} />
                           </td>
-                          <td data-label="Costo neto" className="p-2 text-right tabular-nums">{i.unitCost == null ? "—" : formatCurrency(Math.round(i.unitCost * amount(i)))}</td>
+                          <td data-label="Costo neto" className="p-2 text-right tabular-nums">{i.unitCost == null ? "–" : formatCurrency(Math.round(i.unitCost * amount(i)))}</td>
                         </tr>
                       );
                     })}

@@ -28,7 +28,7 @@ export default function OrganizationPage() {
   const priceLists = useQuery({ queryKey: ["price-lists"], queryFn: () => apiClient.getPriceLists() });
   const saleLists = (priceLists.data ?? []).filter((l) => l.type === "NORMAL");
   const defaultList = saleLists.find((l) => l.isDefault) ?? saleLists[0];
-  const listName = (id: string | null | undefined) => (id ? saleLists.find((l) => l.id === id)?.name : undefined) ?? defaultList?.name ?? "—";
+  const listName = (id: string | null | undefined) => (id ? saleLists.find((l) => l.id === id)?.name : undefined) ?? defaultList?.name ?? "–";
   const [listForm, setListForm] = useState<ListForm | null>(null);
   const [companyForm, setCompanyForm] = useState({ name: "", rut: "", address: "", cap: "" });
   const [savingCompany, setSavingCompany] = useState(false);
@@ -252,7 +252,7 @@ export default function OrganizationPage() {
                 <Label htmlFor="br-list">Lista de precios</Label>
                 <select id="br-list" className="flex h-10 w-full rounded-md border border-input bg-background px-3 text-sm"
                   value={branchForm.priceListId ?? ""} onChange={(e) => setBranchForm({ ...branchForm, priceListId: e.target.value || null })}>
-                  <option value="">Predeterminada ({defaultList?.name ?? "—"})</option>
+                  <option value="">Predeterminada ({defaultList?.name ?? "–"})</option>
                   {saleLists.filter((l) => l.id !== defaultList?.id).map((l) => <option key={l.id} value={l.id}>{l.name}</option>)}
                 </select>
                 <p className="text-xs text-muted-foreground">Define qué productos se ven y a qué precio se venden en este local.</p>

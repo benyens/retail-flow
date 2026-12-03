@@ -129,7 +129,7 @@ export default function ExpiryPage() {
                     <span className="block text-xs text-muted-foreground font-mono break-all">{l.sku}</span>
                     <span className="block text-xs text-muted-foreground">
                       {scope === "all" ? `${l.branchName} · ` : ""}
-                      {l.source === "PURCHASE" ? `Factura N° ${l.invoiceNumber ?? "—"}${l.supplierName ? ` · ${l.supplierName}` : ""}` : "Anotado a mano"}
+                      {l.source === "PURCHASE" ? `Factura N° ${l.invoiceNumber ?? "–"}${l.supplierName ? ` · ${l.supplierName}` : ""}` : "Anotado a mano"}
                     </span>
                     {l.notes && <span className="block text-xs text-muted-foreground break-words">{l.notes}</span>}
                   </div>
@@ -146,7 +146,7 @@ export default function ExpiryPage() {
                     <span className="block text-xs text-muted-foreground">de {qty.format(l.quantity)} · stock {qty.format(l.stock)}</span>
                   </div>
                 </td>
-                <td data-label="Valor" className="p-3 text-right tabular-nums">{l.valueAtRisk !== undefined ? formatCurrency(l.valueAtRisk) : "—"}</td>
+                <td data-label="Valor" className="p-3 text-right tabular-nums">{l.valueAtRisk !== undefined ? formatCurrency(l.valueAtRisk) : "–"}</td>
                 <td data-label="" className="p-3 text-right">
                   <div className="flex flex-wrap justify-end gap-2">
                     <Button size="sm" variant={l.daysLeft < 0 ? "default" : "outline"} disabled={l.stock <= 0} onClick={() => setWritingOff(l)}>Dar de baja</Button>

@@ -159,7 +159,7 @@ export function PaymentDialog({ open, total, onCancel, onConfirm, account }: Pro
       onConfirm({ payments: newPayments });
 
       if (isFirstCash && change > 0) {
-        toast.success(`Pago registrado. Cambio: ${formatCurrency(change)}`);
+        toast.success(`Pago registrado. Vuelto: ${formatCurrency(change)}`);
       } else {
         toast.success("Pago registrado");
       }
@@ -235,14 +235,11 @@ export function PaymentDialog({ open, total, onCancel, onConfirm, account }: Pro
         className="max-w-lg"
         onKeyDown={handleKeyDown}
       >
+        {/* Foco de la pantalla: cuánto se cobra (y, en efectivo, el vuelto). */}
         <DialogHeader>
-          <DialogTitle>Pago</DialogTitle>
-          <DialogDescription>
-            Total a pagar:{" "}
-            <span className="font-semibold">
-              {formatCurrency(total)}
-            </span>
-          </DialogDescription>
+          <DialogTitle>Cobrar</DialogTitle>
+          <DialogDescription>Total a pagar</DialogDescription>
+          <p className="text-3xl font-bold tabular-nums leading-tight">{formatCurrency(total)}</p>
         </DialogHeader>
 
         <div className="space-y-4">
@@ -259,21 +256,22 @@ export function PaymentDialog({ open, total, onCancel, onConfirm, account }: Pro
                     key={m.id}
                     type="button"
                     className={cn(
-                      "w-full px-3 py-2 text-sm flex items-center justify-between cursor-pointer",
-                      "focus:outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0",
+                      "w-full px-3 min-h-11 text-sm flex items-center justify-between cursor-pointer",
+                      "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
                       selected
-                        ? "bg-primary/10 text-primary"
-                        : "bg-background hover:bg-muted"
+                        ? "bg-primary/10 text-primary font-semibold"
+                        : "bg-card hover:bg-muted"
                     )}
+                    aria-pressed={selected}
                     onClick={() => setSelectedIndex(idx)}
                   >
                     <span>{m.label}</span>
                     {m.id === "ACCOUNT" && !selected && account && (
-                      <span className="text-[11px] text-muted-foreground tabular-nums">disponible {formatCurrency(account.available)}</span>
+                      <span className="text-xs text-muted-foreground tabular-nums">disponible {formatCurrency(account.available)}</span>
                     )}
                     {selected && (
-                      <span className="text-[11px] uppercase">
-                        seleccionado
+                      <span className="text-xs font-medium">
+                        elegido
                       </span>
                     )}
                   </button>
@@ -285,25 +283,26 @@ export function PaymentDialog({ open, total, onCancel, onConfirm, account }: Pro
           {/* Monto y nota */}
           <div className="space-y-2">
             <div>
-              <label className="text-xs font-medium">
+              <label htmlFor="pay-amount" className="text-xs font-medium">
                 Monto para este método
               </label>
               <Input
+                id="pay-amount"
                 type="number"
                 className="mt-1"
                 value={amountInput}
                 onChange={(e) => setAmountInput(e.target.value)}
               />
-              <div className="text-[11px] text-muted-foreground mt-1">
+              <div className="text-xs text-muted-foreground mt-1">
                 Restante actual:{" "}
                 <span className="font-semibold">
                   {formatCurrency(remaining)}
                 </span>
               </div>
               {changeToShow > 0 && (
-                <div className="text-[11px] text-emerald-600 mt-1">
-                  Cambio:{" "}
-                  <span className="font-semibold">
+                <div className="mt-2 flex items-baseline justify-between rounded-md bg-success/10 px-3 py-2 text-success" role="status">
+                  <span className="text-sm font-medium">Vuelto</span>
+                  <span className="text-2xl font-bold tabular-nums">
                     {formatCurrency(changeToShow)}
                   </span>
                 </div>
@@ -311,10 +310,11 @@ export function PaymentDialog({ open, total, onCancel, onConfirm, account }: Pro
             </div>
 
             <div>
-              <label className="text-xs font-medium">
+              <label htmlFor="pay-note" className="text-xs font-medium">
                 {labelForNote}
               </label>
               <Input
+                id="pay-note"
                 className="mt-1"
                 placeholder={
                   currentMethod === "CASH"
@@ -387,7 +387,7 @@ export function PaymentDialog({ open, total, onCancel, onConfirm, account }: Pro
             </Button>
           </div>
 
-          <p className="text-[11px] text-muted-foreground">
+          <p className="text-xs text-muted-foreground">
             Atajos: ↑↓ cambiar método · Enter/F4 agrega el pago actual
             (si ya cubre el total, confirma la venta) · Esc cancela.
           </p>

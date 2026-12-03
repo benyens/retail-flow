@@ -18,7 +18,6 @@ import {
   CardContent,
   CardDescription,
   CardHeader,
-  CardTitle,
 } from "@/components/ui/card";
 import {
   DollarSign,
@@ -969,21 +968,21 @@ export default function POSPage() {
   if (!currentSession) {
     return (
       <div className="min-h-full flex items-center justify-center p-4">
-        <Card className={cn("w-full animate-scale-in", countingFund ? "max-w-2xl" : "max-w-md")}>
+        <Card className={cn("w-full", countingFund ? "max-w-2xl" : "max-w-md")}>
           <CardHeader className="text-center">
             <div className="mx-auto w-16 h-16 bg-warning/10 rounded-full flex items-center justify-center mb-4">
               <AlertCircle className="w-8 h-8 text-warning" aria-hidden="true" />
             </div>
-            <CardTitle>Caja Cerrada</CardTitle>
+            <h1 className="text-2xl font-semibold leading-none">Caja cerrada</h1>
             <CardDescription>
-              Debe abrir la caja antes de realizar ventas
+              Abre la caja con el fondo inicial para empezar a vender.
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="space-y-2">
               <label className="text-sm font-medium flex items-center gap-2">
-                <DollarSign className="w-4 h-4" />
-                Fondo Inicial
+                <DollarSign className="w-4 h-4" aria-hidden="true" />
+                Fondo inicial
               </label>
               {countingFund ? (
                 <CashCounter value={fundDraft} onChange={setFundDraft} />
@@ -1027,7 +1026,7 @@ export default function POSPage() {
       <div className="min-h-full flex items-center justify-center p-4">
         <Card className="w-full max-w-md">
           <CardHeader className="text-center">
-            <CardTitle>{selectedCashRegister?.name} está en uso</CardTitle>
+            <h1 className="text-2xl font-semibold leading-none">{selectedCashRegister?.name} está en uso</h1>
             <CardDescription>
               Abierta por {ownerName ?? "otra persona"} desde el {formatDateTime(currentSession.openedAt)}.
               Para vender, usa otra caja. Como supervisor puedes revisar sus movimientos o cerrarla.
@@ -1051,10 +1050,10 @@ export default function POSPage() {
             <h1 className="text-base md:text-lg font-semibold truncate">Punto de Venta</h1>
             <div className="badge-success flex items-center gap-1 whitespace-nowrap">
               <Clock className="w-3 h-3" aria-hidden="true" />
-              Caja Abierta
+              Caja abierta
             </div>
           </div>
-          <div className="hidden md:block text-[10px] text-muted-foreground">
+          <div className="hidden md:block text-xs text-muted-foreground">
             Atajos: F1 productos · F3 clientes · F2 boleta/factura ·
             F4 pagar · F8 vaciar · Alt+N ingreso facturas
           </div>
@@ -1101,7 +1100,7 @@ export default function POSPage() {
             />
             <BarcodeScanButton className="h-12" onDetected={handleScanned} />
           </div>
-          <div className="mb-2 hidden sm:block text-[10px] text-muted-foreground">
+          <div className="mb-2 hidden sm:block text-xs text-muted-foreground">
             También puedes usar: 12*desodorante, -1*shampoo, etc.
           </div>
 
@@ -1113,17 +1112,19 @@ export default function POSPage() {
                 groupTiersMap.get(v.variantGroupId) ?? [];
 
               return (
+                // Toda la fila agrega el producto, pero la acción es el botón «Agregar»
+                // (su ::after se estira sobre la fila): sin div con clic (antislop R-39).
                 <div
                   key={v.id}
                   className={cn(
-                    "flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border bg-card px-3 py-2 hover:border-primary cursor-pointer",
+                    "relative flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-lg border bg-card px-3 py-2 transition-colors",
+                    stock > 0 && "hover:border-primary",
                     idx === searchSelectionIndex &&
                       "border-primary bg-primary/5"
                   )}
                   onMouseEnter={() =>
                     setSearchSelectionIndex(idx)
                   }
-                  onClick={() => addVariantToCart(v)}
                 >
                   <div className="min-w-0">
                     <div className="font-medium truncate">
@@ -1139,13 +1140,14 @@ export default function POSPage() {
 
                   <div className="flex items-center gap-3 ml-auto">
                     <div className="text-right">
-                      <div className="text-lg font-bold text-primary tabular-nums">
+                      {/* Voz del precio: tinta, negrita y cifras tabulares (DESIGN.md). */}
+                      <div className="text-xl font-bold leading-tight tabular-nums">
                         {formatCurrency(p)}
                       </div>
 
                       {/* todos los precios mayoristas para este grupo */}
                       {groupTiers.length > 0 && (
-                        <div className="text-[11px] text-muted-foreground mt-0.5">
+                        <div className="text-xs text-muted-foreground mt-0.5">
                           Mayorista:{" "}
                           {groupTiers.map((t, idx2) => (
                             <span key={t.id}>
@@ -1159,15 +1161,15 @@ export default function POSPage() {
                       )}
 
                       {promotionsFor(v, promos).slice(0, 1).map((pr) => (
-                        <div key={pr.id} className="mt-0.5 inline-block rounded bg-rose-100 px-1.5 py-0.5 text-[11px] font-semibold text-rose-800 dark:bg-rose-950 dark:text-rose-200" title={pr.name}>
+                        <div key={pr.id} className="tag-promo mt-0.5" title={pr.name}>
                           Promo: {pr.description}
                         </div>
                       ))}
-                      <div className="text-[11px] text-muted-foreground">
+                      <div className="text-xs text-muted-foreground">
                         IVA incl. · Stock sucursal:{" "}
                         <span
                           className={
-                            stock <= 0 ? "text-red-500" : ""
+                            stock <= 0 ? "text-destructive font-semibold" : ""
                           }
                         >
                           {stock}
@@ -1181,7 +1183,7 @@ export default function POSPage() {
                         type="button"
                         variant="outline"
                         size="icon"
-                        className="h-10 w-10 md:h-9 md:w-9"
+                        className="relative z-10 h-10 w-10 md:h-9 md:w-9"
                         aria-label={`Ver stock por sucursal de ${v.name}`}
                         onClick={(e) => {
                           e.stopPropagation();
@@ -1195,14 +1197,13 @@ export default function POSPage() {
                       </Button>
 
                       <Button
-                        className="h-10 md:h-9"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          addVariantToCart(v);
-                        }}
+                        variant={stock > 0 ? "default" : "secondary"}
+                        className="h-10 md:h-9 min-w-[5.5rem] after:absolute after:inset-0 after:rounded-lg after:content-['']"
+                        aria-label={stock > 0 ? `Agregar ${v.product?.name ?? v.name}` : `${v.product?.name ?? v.name}: sin stock`}
+                        onClick={() => addVariantToCart(v)}
                         disabled={stock <= 0}
                       >
-                        Agregar
+                        {stock > 0 ? "Agregar" : "Sin stock"}
                       </Button>
                     </div>
                   </div>
@@ -1217,14 +1218,14 @@ export default function POSPage() {
           <div className="p-4 border-b space-y-2">
             <div className="flex items-center justify-between">
               <h2 className="font-semibold">Carrito</h2>
-              <span className="text-[10px] text-muted-foreground">
+              <span className="text-xs text-muted-foreground">
                 F8 vacía carrito
               </span>
             </div>
             {quoteRef && (
-              <div className="flex items-center justify-between gap-2 rounded-md bg-sky-50 dark:bg-sky-950/40 px-2 py-1 text-xs text-sky-900 dark:text-sky-100">
+              <div className="flex items-center justify-between gap-2 rounded-md bg-secondary px-2 py-1 text-xs text-secondary-foreground">
                 <span>Vendiendo la cotización N° {quoteRef.number}</span>
-                <button type="button" className="underline" onClick={() => setQuoteRef(null)}>Quitar</button>
+                <button type="button" className="min-h-8 px-1 underline underline-offset-2" onClick={() => setQuoteRef(null)}>Quitar</button>
               </div>
             )}
 
@@ -1234,7 +1235,8 @@ export default function POSPage() {
                 <span className="text-muted-foreground">Cliente</span>
                 <div className="flex items-center gap-2 min-w-0">
                   <select
-                    className="border rounded px-2 text-[11px] h-7 max-w-[150px] truncate"
+                    aria-label="Cliente"
+                    className="border border-input rounded-md bg-card px-2 text-sm md:text-xs h-10 md:h-8 max-w-[150px] truncate"
                     value={selectedCustomer?.id ?? ""}
                     onChange={(e) => {
                       const c =
@@ -1259,7 +1261,7 @@ export default function POSPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-7 px-2 text-[11px] whitespace-nowrap"
+                    className="h-10 md:h-8 px-2 text-sm md:text-xs whitespace-nowrap"
                     onClick={() => setCustomerDialogOpen(true)}
                   >
                     Nuevo
@@ -1268,7 +1270,7 @@ export default function POSPage() {
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-7 px-2 text-[11px] whitespace-nowrap"
+                    className="h-10 md:h-8 px-2 text-sm md:text-xs whitespace-nowrap"
                     onClick={() =>
                       selectedCustomer &&
                       setCustomerEditDialogOpen(true)
@@ -1286,11 +1288,12 @@ export default function POSPage() {
                 onChange={(e) =>
                   setCustomerSearch(e.target.value)
                 }
-                placeholder="Buscar cliente por nombre o RUT... (F3)"
-                className="h-7 text-[11px]"
+                placeholder="Buscar cliente por nombre o RUT… (F3)"
+                aria-label="Buscar cliente"
+                className="h-10 md:h-8 text-sm md:text-xs"
               />
 
-              <div className="flex items-center justify-between text-[10px] text-muted-foreground">
+              <div className="flex items-center justify-between text-xs text-muted-foreground">
                 <span>F6 nuevo cliente</span>
                 <span>F3 buscar cliente</span>
               </div>
@@ -1301,7 +1304,7 @@ export default function POSPage() {
                     Fiado: debe <strong className={(selectedCustomer.balance ?? 0) > 0 ? "text-destructive" : ""}>{formatCurrency(selectedCustomer.balance ?? 0)}</strong>
                     {fiado && <> · disponible {formatCurrency(fiado.available)}</>}
                   </span>
-                  <Button variant="outline" size="sm" className="h-6 px-2 text-[11px]" disabled={(selectedCustomer.balance ?? 0) <= 0}
+                  <Button variant="outline" size="sm" className="h-10 md:h-7 px-2 text-sm md:text-xs" disabled={(selectedCustomer.balance ?? 0) <= 0}
                     onClick={() => setAbonoCustomer(selectedCustomer)}>
                     Abonar
                   </Button>
@@ -1311,26 +1314,30 @@ export default function POSPage() {
               <div className="flex items-center justify-between gap-2">
                 <span className="text-muted-foreground flex items-center gap-1">
                   Documento
-                  <span className="text-[9px] text-muted-foreground/75">
+                  <span className="text-xs text-muted-foreground">
                     (F2 alterna)
                   </span>
                 </span>
-                <div className="inline-flex rounded border overflow-hidden">
+                <div className="inline-flex rounded-md border border-input overflow-hidden" role="group" aria-label="Tipo de documento">
                   <button
-                    className={`px-3 py-1 text-xs ${
+                    type="button"
+                    aria-pressed={docType === "BOLETA"}
+                    className={`px-3 min-h-10 md:min-h-8 text-sm md:text-xs ${
                       docType === "BOLETA"
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-background"
+                        ? "bg-primary text-primary-foreground font-semibold"
+                        : "bg-card hover:bg-accent"
                     }`}
                     onClick={() => setDocType("BOLETA")}
                   >
                     Boleta
                   </button>
                   <button
-                    className={`px-3 py-1 text-xs ${
+                    type="button"
+                    aria-pressed={docType === "FACTURA"}
+                    className={`px-3 min-h-10 md:min-h-8 text-sm md:text-xs ${
                       docType === "FACTURA"
-                        ? "bg-primary text-primary-foreground"
-                        : "bg-background"
+                        ? "bg-primary text-primary-foreground font-semibold"
+                        : "bg-card hover:bg-accent"
                     }`}
                     onClick={() => {
                       if (!canIssueInvoice) {
@@ -1379,14 +1386,15 @@ export default function POSPage() {
 
           <div className="md:flex-1 md:min-h-0 p-4 md:overflow-auto md:overscroll-contain">
             {cart.lines.length === 0 ? (
-              <p className="text-center text-muted-foreground py-8">
-                Agregue productos al carrito
+              <p className="text-center text-muted-foreground py-8 px-4">
+                El carrito está vacío. Busca o escanea un producto (F1) para empezar la venta.
               </p>
             ) : (
               <div className="space-y-3">
                 {cart.lines.map((l, index) => (
                   <div
                     key={l.id}
+                    aria-current={index === selectedCartIndex ? "true" : undefined}
                     className={cn(
                       "border rounded-lg p-3 cursor-pointer",
                       index === selectedCartIndex &&
@@ -1416,7 +1424,7 @@ export default function POSPage() {
                               {formatCurrency(l.unitPrice)}
                             </span>
                           ) : l.priceSource === "MANUAL" ? (
-                            <span className="text-amber-600 font-semibold">
+                            <span className="text-warning font-semibold">
                               Precio manual{" "}
                               {formatCurrency(l.unitPrice)}
                             </span>
@@ -1429,7 +1437,7 @@ export default function POSPage() {
                           {canEditPrice && (
                             <button
                               type="button"
-                              className="ml-1 inline-flex items-center text-[11px] text-muted-foreground hover:text-primary"
+                              className="ml-1 inline-flex min-h-8 items-center text-xs text-muted-foreground hover:text-primary"
                               onClick={() =>
                                 setPriceEditLineId(l.id)
                               }
@@ -1440,7 +1448,7 @@ export default function POSPage() {
                           )}
                           <button
                             type="button"
-                            className="ml-1 inline-flex items-center text-[11px] text-muted-foreground hover:text-primary"
+                            className="ml-1 inline-flex min-h-8 items-center text-xs text-muted-foreground hover:text-primary"
                             aria-label={`Descuento a ${l.variant.product?.name ?? l.variant.name}`}
                             onClick={(e) => { e.stopPropagation(); setDiscountTarget({ kind: "line", variantId: l.variantId }); }}
                           >
@@ -1449,8 +1457,9 @@ export default function POSPage() {
                           </button>
                         </div>
                         {l.promoDiscount > 0 && (
-                          <div className="text-xs text-success tabular-nums font-medium">
-                            Promo {l.promoName} −{formatCurrency(l.promoDiscount)}
+                          <div className="mt-0.5 flex items-center gap-1.5 text-xs tabular-nums">
+                            <span className="tag-promo">Promo {l.promoName}</span>
+                            <span className="font-medium text-success">−{formatCurrency(l.promoDiscount)}</span>
                           </div>
                         )}
                         {l.discountAmount - l.promoDiscount > 0 && (
@@ -1502,7 +1511,8 @@ export default function POSPage() {
 
           {/* Totales y pago: en celular quedan fijos abajo mientras se recorre el carrito. */}
           <div className="sticky bottom-0 mt-auto bg-card md:static">
-          <div className="p-3 md:p-4 border-t space-y-1.5 md:space-y-2 tabular-nums">
+          {/* Corte de boleta (DESIGN.md): lo que se cobra va bajo la línea punteada. */}
+          <div className="p-3 md:p-4 receipt-cut space-y-1.5 md:space-y-2 tabular-nums">
             {cart.discountTotal > 0 && (
               <div className="flex justify-between text-sm text-success">
                 <span className="truncate">Descuentos{discountReason ? ` · ${discountReason}` : cart.lines.some((l) => l.promoDiscount > 0) ? " · Promociones" : ""}{approval && discountCap != null && cashierExcess(cart, discountCap) > 0 ? ` · autorizó ${approval.approverName}` : ""}</span>
@@ -1517,8 +1527,8 @@ export default function POSPage() {
               <span>IVA (incluido)</span>
               <span>{formatCurrency(cart.tax)}</span>
             </div>
-            <div className="flex justify-between text-xl font-bold">
-              <span>Total</span>
+            <div className="flex justify-between items-baseline text-2xl font-bold">
+              <span className="text-xl">Total</span>
               <span>{formatCurrency(cart.total)}</span>
             </div>
             {/* En celular este botón va junto a Pagar para no quitarle alto al carrito. */}
@@ -1528,7 +1538,7 @@ export default function POSPage() {
                 <Tag className="w-4 h-4 mr-1" aria-hidden="true" />
                 {cartDiscount ? "Editar descuento al total" : "Descuento al total"}
               </Button>
-              <span className="hidden md:block text-[10px] text-muted-foreground text-right">
+              <span className="hidden md:block text-xs text-muted-foreground text-right">
                 Alt+N: Ingresar factura (administración)
               </span>
             </div>
@@ -1539,7 +1549,7 @@ export default function POSPage() {
               aria-label={cartDiscount ? "Editar descuento al total" : "Descuento al total"}
               disabled={cart.lines.length === 0} onClick={() => setDiscountTarget({ kind: "cart" })}>
               <Tag className="w-5 h-5" aria-hidden="true" />
-              <span className="text-[10px] font-normal" aria-hidden="true">Desc.</span>
+              <span className="text-xs font-normal" aria-hidden="true">Desc.</span>
             </Button>
             <Button
               className="flex-1 h-14 text-lg pos-button-success"
@@ -1547,7 +1557,7 @@ export default function POSPage() {
               disabled={cart.lines.length === 0}
             >
               Pagar
-              <span className="hidden md:inline ml-2 text-[11px] font-mono bg-black/10 dark:bg-white/10 rounded px-1">
+              <span className="hidden md:inline ml-2 text-xs font-mono bg-white/15 rounded-sm px-1">
                 F4
               </span>
             </Button>

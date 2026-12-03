@@ -48,7 +48,7 @@ export default function QuotePrintPage() {
             </div>
           </header>
           <section className="py-4 border-b border-black/20 grid gap-1 sm:grid-cols-2">
-            <p><span className="text-black/60">Cliente:</span> {q.customerName || "—"}</p>
+            <p><span className="text-black/60">Cliente:</span> {q.customerName || "–"}</p>
             {q.customerRut && <p><span className="text-black/60">RUT:</span> {q.customerRut}</p>}
             {(q.customerContact || q.customerPhone || q.customerEmail) && <p className="break-words"><span className="text-black/60">Contacto:</span> {q.customerContact || [q.customerPhone, q.customerEmail].filter(Boolean).join(" · ")}</p>}
             <p><span className="text-black/60">Atendido por:</span> {q.createdByName}</p>

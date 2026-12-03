@@ -328,14 +328,14 @@ export default function PriceManagementPage() {
             </div>
 
             <div>
-              <label className="text-sm font-medium mb-1 block">
+              <label id="pm-category-label" className="text-sm font-medium mb-1 block">
                 Categoría
               </label>
               <Select
                 value={categoryFilter}
                 onValueChange={setCategoryFilter}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-labelledby="pm-category-label">
                   <SelectValue placeholder="Todas" />
                 </SelectTrigger>
                 <SelectContent>
@@ -350,14 +350,14 @@ export default function PriceManagementPage() {
             </div>
 
             <div>
-              <label className="text-sm font-medium mb-1 block">
+              <label id="pm-group-label" className="text-sm font-medium mb-1 block">
                 Producto base (grupo)
               </label>
               <Select
                 value={groupFilter}
                 onValueChange={setGroupFilter}
               >
-                <SelectTrigger>
+                <SelectTrigger aria-labelledby="pm-group-label">
                   <SelectValue placeholder="Todos" />
                 </SelectTrigger>
                 <SelectContent>
@@ -382,7 +382,7 @@ export default function PriceManagementPage() {
                 value={priceListId}
                 onValueChange={id => { if (Object.keys(rowDrafts).length && !window.confirm("¿Descartar precios sin guardar?")) return; setRowDrafts({}); setPriceListId(id); }}
               >
-                <SelectTrigger className="w-40">
+                <SelectTrigger className="w-40" aria-label="Lista de precios">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -412,7 +412,7 @@ export default function PriceManagementPage() {
           {/* Cambios masivos */}
           <div className="flex flex-wrap items-end gap-3 pt-2 border-t">
             <div>
-              <label className="text-sm font-medium mb-1 block">
+              <label id="pm-bulk-label" className="text-sm font-medium mb-1 block">
                 Operación masiva
               </label>
               <Select
@@ -421,7 +421,7 @@ export default function PriceManagementPage() {
                   setBulkOperation(v as BulkOperation)
                 }
               >
-                <SelectTrigger className="w-40">
+                <SelectTrigger className="w-40" aria-labelledby="pm-bulk-label">
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
@@ -483,6 +483,7 @@ export default function PriceManagementPage() {
                   <tr>
                     <th className="px-3 py-2 w-10">
                       <Checkbox
+                        aria-label="Elegir todos los de esta página"
                         checked={allSelectedOnPage}
                         onCheckedChange={toggleSelectAll}
                       />
@@ -546,6 +547,7 @@ export default function PriceManagementPage() {
                       >
                         <td className="px-3 py-2 align-top">
                           <Checkbox
+                            aria-label={`Elegir ${v.sku}`}
                             checked={selectedIds.has(v.id)}
                             onCheckedChange={() =>
                               toggleSelectOne(v.id)
@@ -575,7 +577,7 @@ export default function PriceManagementPage() {
                         <td className="px-3 py-2 align-top text-right font-mono">
                           {cost != null
                             ? formatCurrency(cost)
-                            : "—"}
+                            : "–"}
                         </td>
                         <td className="px-3 py-2 align-top text-right font-mono">
                           {price

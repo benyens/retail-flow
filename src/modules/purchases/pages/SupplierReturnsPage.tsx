@@ -332,7 +332,7 @@ function NewReturnDialog({ branchId, presetInvoiceId, onClose, onDone }: { branc
                         <label className="text-xs text-muted-foreground">Costo neto
                           <Input aria-label={`Costo neto de ${l.label}`} inputMode="numeric" className="w-24 tabular-nums text-right mt-0.5" value={l.unitCost} onChange={(e) => patch(l.variantId, { unitCost: e.target.value })} />
                         </label>
-                        <span className="w-24 pb-2 text-right text-sm tabular-nums">{Number.isFinite(q) && q > 0 && Number.isFinite(cost) ? formatCurrency(Math.round(q * cost)) : "—"}</span>
+                        <span className="w-24 pb-2 text-right text-sm tabular-nums">{Number.isFinite(q) && q > 0 && Number.isFinite(cost) ? formatCurrency(Math.round(q * cost)) : "–"}</span>
                         {!invoiceId && (
                           <Button type="button" variant="ghost" size="icon" aria-label={`Quitar ${l.label}`} onClick={() => setLines((prev) => prev.filter((x) => x.variantId !== l.variantId))}><X className="h-4 w-4" aria-hidden="true" /></Button>
                         )}

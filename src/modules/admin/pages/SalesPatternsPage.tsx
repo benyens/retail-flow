@@ -87,7 +87,7 @@ export default function SalesPatternsPage() {
             <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Venta</p><p className="text-2xl font-semibold tabular-nums mt-1">{formatCurrency(r.totals.sales)}</p><p className="text-xs text-muted-foreground mt-1">con IVA, sin devoluciones</p></CardContent></Card>
             <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Ticket promedio</p><p className="text-2xl font-semibold tabular-nums mt-1">{formatCurrency(r.totals.average)}</p></CardContent></Card>
             <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Momento más fuerte</p>
-              <p className="text-lg font-semibold mt-1">{peak ? `${SHORT[peak.dow - 1]} ${hourLabel(peak.hour)}–${hourLabel(peak.hour + 1)}` : "—"}</p>
+              <p className="text-lg font-semibold mt-1">{peak ? `${SHORT[peak.dow - 1]} ${hourLabel(peak.hour)}–${hourLabel(peak.hour + 1)}` : "–"}</p>
               <p className="text-xs text-muted-foreground mt-1">{bestDay && bestDay[metric] > 0 ? `Mejor día: ${DAYS[bestDay.dow - 1]}` : ""}</p>
             </CardContent></Card>
           </div>
@@ -165,7 +165,7 @@ export default function SalesPatternsPage() {
                             <span className={cn(c.cashMissing < 0 && "text-destructive")}>{c.cashMissing < 0 ? `Faltó ${formatCurrency(-c.cashMissing)}` : "Sin faltantes"}</span>
                             <span className="block text-xs text-muted-foreground">{c.closings} {c.closings === 1 ? "cierre" : "cierres"}</span>
                           </div>
-                        ) : <span className="text-muted-foreground">—</span>}
+                        ) : <span className="text-muted-foreground">–</span>}
                       </td>
                     </tr>
                   ))}

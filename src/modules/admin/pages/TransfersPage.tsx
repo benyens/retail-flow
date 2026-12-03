@@ -18,9 +18,9 @@ import { cn } from "@/lib/utils";
 
 const qty = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 3 });
 const STATUS = {
-  IN_TRANSIT: { label: "En tránsito", className: "bg-amber-500 hover:bg-amber-500 text-white" },
-  RECEIVED: { label: "Recibido", className: "bg-success hover:bg-success text-white" },
-  CANCELLED: { label: "Anulado", className: "" },
+  IN_TRANSIT: { label: "En tránsito", className: "border-transparent bg-warning/10 text-warning hover:bg-warning/10" },
+  RECEIVED: { label: "Recibido", className: "border-transparent bg-success/10 text-success hover:bg-success/10" },
+  CANCELLED: { label: "Anulado", className: "border-transparent bg-muted text-muted-foreground hover:bg-muted" },
 } as const;
 type Tab = "incoming" | "outgoing" | "history";
 type DraftLine = { variant: VariantWithProduct; quantity: number };

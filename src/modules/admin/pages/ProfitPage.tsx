@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 const PAGE = 50;
 const qty = new Intl.NumberFormat("es-CL", { maximumFractionDigits: 3 });
-const pct = (n: number | null) => (n === null ? "—" : `${n.toLocaleString("es-CL", { maximumFractionDigits: 1 })}%`);
+const pct = (n: number | null) => (n === null ? "–" : `${n.toLocaleString("es-CL", { maximumFractionDigits: 1 })}%`);
 const GROUPS: Record<ProfitGroupBy, string> = { product: "Producto", category: "Categoría", branch: "Local" };
 const SORTS = {
   profitDesc: { label: "Más ganancia", fn: (a: ProfitRow, b: ProfitRow) => b.profit - a.profit },

@@ -1,6 +1,6 @@
 import { Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
-import { Menu, Store } from 'lucide-react';
+import { Menu } from 'lucide-react';
 import KeyboardShortcuts from './KeyboardShortcuts';
 import Sidebar from './Sidebar';
 import { useApp } from '@/state/AppContext';
@@ -38,14 +38,13 @@ export default function MainLayout() {
       <main className="flex-1 min-w-0 flex flex-col">
         {/* Barra superior en celular: menú, sucursal y caja actuales. */}
         <header className="md:hidden sticky top-0 z-30 flex items-center gap-2 border-b bg-sidebar text-sidebar-foreground px-2 pt-[env(safe-area-inset-top)] min-h-14">
-          <Button variant="ghost" size="icon" className="h-11 w-11 hover:bg-sidebar-accent hover:text-sidebar-foreground"
+          <Button variant="ghost" size="icon" className="h-11 w-11 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring focus-visible:ring-offset-sidebar"
             aria-label="Abrir menú" aria-expanded={menuOpen} onClick={() => setMenuOpen(true)}>
             <Menu className="h-6 w-6" aria-hidden="true" />
           </Button>
-          <Store className="h-5 w-5 shrink-0 text-sidebar-primary" aria-hidden="true" />
           <div className="min-w-0 leading-tight">
-            <p className="text-sm font-semibold truncate">{selectedBranch.name}</p>
-            <p className="text-xs text-sidebar-foreground/60 truncate">{selectedCashRegister?.name ?? 'Sin caja'}</p>
+            <p className="text-sm font-semibold truncate text-sidebar-accent-foreground">{selectedBranch.name}</p>
+            <p className="text-xs text-sidebar-muted truncate">{selectedCashRegister?.name ?? 'Sin caja'}</p>
           </div>
         </header>
         <div className="hidden md:flex justify-end px-6 border-b"><KeyboardShortcuts /></div>

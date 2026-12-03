@@ -78,7 +78,7 @@ export default function QuotesPage() {
                   </td>
                   <td data-label="Total" className="p-3 text-right tabular-nums font-medium">{formatCurrency(q.total)}</td>
                   <td data-label="Válida hasta" className="p-3 whitespace-nowrap">{fmtDay(q.validUntil)}</td>
-                  <td data-label="Estado" className="p-3"><span className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-medium", st.tone)}>{st.label}</span></td>
+                  <td data-label="Estado" className="p-3"><span className={cn("inline-block rounded-sm px-2 py-0.5 text-xs font-medium", st.tone)}>{st.label}</span></td>
                   <td data-label="" className="p-3 text-right"><Button asChild size="sm" variant="outline"><Link to={`/cotizaciones/${q.id}`}>Abrir</Link></Button></td>
                 </tr>
               );

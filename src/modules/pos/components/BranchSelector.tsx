@@ -1,5 +1,5 @@
 import { useApp } from '@/state/AppContext';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Building2, Monitor, LogOut } from 'lucide-react';
@@ -18,11 +18,11 @@ export default function BranchSelector() {
   const isCashier = auth.user?.role === 'CASHIER';
 
   return (
-    <div className="min-h-dvh flex items-center justify-center bg-gradient-to-br from-background to-muted p-4">
-      <Card className="w-full max-w-lg animate-scale-in">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl">{isCashier ? 'Configuración de Punto de Venta' : 'Elige la sucursal'}</CardTitle>
-          <CardDescription>{isCashier ? 'Seleccione la sucursal y caja para operar' : 'La caja se elige solo si vas a vender.'}</CardDescription>
+    <main className="min-h-dvh flex items-center justify-center bg-background p-4">
+      <Card className="w-full max-w-lg">
+        <CardHeader>
+          <h1 className="text-2xl font-semibold leading-none">{isCashier ? 'Elige sucursal y caja' : 'Elige la sucursal'}</h1>
+          <CardDescription>{isCashier ? 'Las ventas quedan registradas en esa caja.' : 'La caja se elige solo si vas a vender.'}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-6">
           {/* Branch Selection */}
@@ -56,7 +56,7 @@ export default function BranchSelector() {
 
           {/* Cash Register Selection */}
           {selectedBranch && (
-            <div className="space-y-2 animate-fade-in">
+            <div className="space-y-2">
               <label id="register-label" className="text-sm font-medium flex items-center gap-2">
                 <Monitor className="w-4 h-4" aria-hidden="true" />
                 Caja
@@ -104,6 +104,6 @@ export default function BranchSelector() {
           </Button>
         </CardContent>
       </Card>
-    </div>
+    </main>
   );
 }

@@ -128,7 +128,7 @@ export default function BackupPage() {
       {done && (
         <Card ref={doneRef} className="border-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/20" role="status">
           <CardContent className="p-4 sm:p-6 space-y-3">
-            <p className="font-medium flex items-center gap-2 break-all"><CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-600" aria-hidden /> {done.file}</p>
+            <p className="font-medium flex items-center gap-2 break-all"><CheckCircle2 className="h-5 w-5 shrink-0 text-success" aria-hidden /> {done.file}</p>
             <ul className="grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-1 text-sm">
               {done.sheets.map((s) => (
                 <li key={s.name} className={cn("flex justify-between gap-2", s.rows === 0 && "text-muted-foreground")}>

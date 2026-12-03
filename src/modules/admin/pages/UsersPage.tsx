@@ -165,7 +165,7 @@ export default function UsersPage() {
                   <TableCell data-label="Nombre" className="font-medium">{u.name}</TableCell>
                   <TableCell data-label="Correo" className="text-muted-foreground break-all">{u.email}</TableCell>
                   <TableCell data-label="Rol">{ROLE_LABELS[u.role]}</TableCell>
-                  <TableCell data-label="Sucursales" className="text-muted-foreground text-sm">{u.branchIds.map((id) => branches.find((b) => b.id === id)?.name ?? id).join(", ") || "—"}</TableCell>
+                  <TableCell data-label="Sucursales" className="text-muted-foreground text-sm">{u.branchIds.map((id) => branches.find((b) => b.id === id)?.name ?? id).join(", ") || "–"}</TableCell>
                   <TableCell data-label="Estado"><Badge variant={u.isActive ? "default" : "secondary"}>{u.isActive ? "Activo" : "Inactivo"}</Badge></TableCell>
                   <TableCell data-label="" className="text-right whitespace-nowrap space-x-2">
                     <Button size="sm" variant="outline" onClick={() => openAccess(u)} aria-label={`Editar rol y sucursales de ${u.name}`}>Acceso</Button>

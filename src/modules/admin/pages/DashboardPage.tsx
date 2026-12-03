@@ -187,7 +187,7 @@ export default function DashboardPage() {
                       <span className="tabular-nums text-sm"><span className="text-muted-foreground">Hoy </span><span className="font-semibold">{formatCurrency(b.todayNet)}</span> <span className="text-muted-foreground">({b.todayTransactions})</span></span>
                       <span className="tabular-nums text-sm"><span className="text-muted-foreground">7 días </span>{formatCurrency(b.weekNet)}</span>
                       <span className="text-sm text-muted-foreground">{b.openRegisters} {b.openRegisters === 1 ? "caja abierta" : "cajas abiertas"}</span>
-                      {b.lowStockCount > 0 && <span className="text-sm text-amber-600 flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />{b.lowStockCount} por reponer</span>}
+                      {b.lowStockCount > 0 && <span className="text-sm text-warning flex items-center gap-1"><AlertTriangle className="h-3.5 w-3.5" aria-hidden="true" />{b.lowStockCount} por reponer</span>}
                       <ArrowRight className="h-4 w-4 text-muted-foreground ml-auto" aria-hidden="true" />
                     </button>
                   </li>
@@ -218,7 +218,7 @@ export default function DashboardPage() {
                       <div className="min-w-0">
                         <p className="font-medium">{scope === "all" ? `${s.branchName} · ` : ""}{s.registerName} · {s.userName}</p>
                         <p className="text-xs text-muted-foreground">Desde {formatDateTime(s.openedAt)}</p>
-                        <p className="text-xs text-muted-foreground tabular-nums">{s.salesCount} ventas · {formatCurrency(s.salesNet)}</p>
+                        <p className="text-xs text-muted-foreground tabular-nums">{s.salesCount} {s.salesCount === 1 ? 'venta' : 'ventas'} · {formatCurrency(s.salesNet)}</p>
                       </div>
                       <div className="text-right shrink-0"><p className="font-semibold tabular-nums">{formatCurrency(s.expectedCash)}</p><p className="text-xs text-muted-foreground">efectivo en caja</p></div>
                     </li>
@@ -251,7 +251,7 @@ export default function DashboardPage() {
           <Card>
             <CardHeader className="pb-2 flex-row items-center justify-between space-y-0">
               <CardTitle className="text-base flex items-center gap-2">
-                <AlertTriangle className={`h-4 w-4 ${d.lowStockCount ? "text-amber-500" : ""}`} aria-hidden="true" />
+                <AlertTriangle className={`h-4 w-4 ${d.lowStockCount ? "text-warning" : ""}`} aria-hidden="true" />
                 Por reponer{d.lowStockCount > 0 && <span className="tabular-nums">({d.lowStockCount})</span>}
               </CardTitle>
               {scope === "branch" && <Button asChild variant="ghost" size="sm"><Link to="/admin/stock?filtro=reponer">Ver todo<ArrowRight className="h-4 w-4 ml-1" aria-hidden="true" /></Link></Button>}

@@ -175,7 +175,7 @@ export default function ImportCatalogPage() {
                   <Label htmlFor={`col-${f.key}`}>{f.label}</Label>
                   <select id={`col-${f.key}`} className={cn(selectClass, map[f.key] < 0 && "text-muted-foreground")} value={map[f.key]} disabled={busy}
                     onChange={(e) => { setMap({ ...map, [f.key as ImportField]: Number(e.target.value) }); reset(); }}>
-                    <option value={-1}>— No importar —</option>
+                    <option value={-1}>(no importar)</option>
                     {headers.map((h, i) => <option key={i} value={i}>{cellText(h) || `Columna ${i + 1}`}</option>)}
                   </select>
                 </div>
@@ -267,8 +267,8 @@ export default function ImportCatalogPage() {
                   {shown.slice(page * PAGE, (page + 1) * PAGE).map((r) => (
                     <tr key={`${r.row}-${r.sku}`} className="border-t align-top">
                       <td data-label="Fila" className="p-2 tabular-nums">{r.row}</td>
-                      <td data-label="SKU" className="p-2 font-mono text-xs break-all">{r.sku || "—"}</td>
-                      <td data-label="Producto" className="p-2">{r.name || "—"}</td>
+                      <td data-label="SKU" className="p-2 font-mono text-xs break-all">{r.sku || "–"}</td>
+                      <td data-label="Producto" className="p-2">{r.name || "–"}</td>
                       <td data-label="Resultado" className={cn("p-2 font-medium whitespace-nowrap", ACTIONS[r.action].className)}>{ACTIONS[r.action].label}</td>
                       <td data-label="Detalle" className="p-2 text-muted-foreground"><span>{r.messages.join(" · ")}</span></td>
                     </tr>

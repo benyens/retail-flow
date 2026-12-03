@@ -21,10 +21,10 @@ import { cn } from "@/lib/utils";
 type Show = "current" | "ACTIVE" | "SCHEDULED" | "ENDED" | "PAUSED" | "all";
 const SHOW: Record<Show, string> = { current: "Vigentes y programadas", ACTIVE: "Vigentes", SCHEDULED: "Programadas", ENDED: "Terminadas", PAUSED: "Pausadas", all: "Todas" };
 const STATUS: Record<Promotion["status"], { label: string; tone: string }> = {
-  ACTIVE: { label: "Vigente", tone: "bg-emerald-100 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-200" },
-  SCHEDULED: { label: "Programada", tone: "bg-sky-100 text-sky-900 dark:bg-sky-950 dark:text-sky-200" },
+  ACTIVE: { label: "Vigente", tone: "bg-success/10 text-success" },
+  SCHEDULED: { label: "Programada", tone: "bg-secondary text-secondary-foreground" },
   ENDED: { label: "Terminada", tone: "bg-muted text-muted-foreground" },
-  PAUSED: { label: "Pausada", tone: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200" },
+  PAUSED: { label: "Pausada", tone: "bg-warning/10 text-warning" },
 };
 const TYPES: Record<PromotionType, string> = {
   BUY_X_PAY_Y: "Lleve N, pague M (2x1, 3x2)",
@@ -94,7 +94,7 @@ export default function PromotionsPage() {
                   <td data-label="Promoción" className="p-3">
                     <div className="min-w-0">
                       <span className="font-medium break-words">{p.name}</span>
-                      <span className="block text-xs font-semibold text-rose-700 dark:text-rose-300">{p.description}</span>
+                      <span className="tag-promo mt-1 flex w-fit">{p.description}</span>
                     </div>
                   </td>
                   <td data-label="Productos" className="p-3">
@@ -107,7 +107,7 @@ export default function PromotionsPage() {
                   <td data-label="Vendido" className="p-3 text-right tabular-nums">
                     <div><span>{units.format(p.usage.units)} u.</span><span className="block text-xs text-muted-foreground">−{formatCurrency(p.usage.discount)}</span></div>
                   </td>
-                  <td data-label="Estado" className="p-3"><span className={cn("inline-block rounded-full px-2 py-0.5 text-xs font-medium", st.tone)}>{st.label}</span></td>
+                  <td data-label="Estado" className="p-3"><span className={cn("inline-block rounded-sm px-2 py-0.5 text-xs font-medium", st.tone)}>{st.label}</span></td>
                   <td data-label="" className="p-3 text-right">
                     <div className="flex flex-wrap justify-end gap-2">
                       <Button size="sm" variant="outline" onClick={() => setEditing(p)}>Editar</Button>
@@ -246,8 +246,8 @@ function PromotionDialog({ promo, preset, onClose, onDone }: { promo: Promotion 
               </div>
             )}
           </div>
-          <p className="rounded-md bg-rose-50 px-3 py-2 text-sm text-rose-900 dark:bg-rose-950/40 dark:text-rose-100">
-            <strong>{preview}</strong>
+          <p className="rounded-md border px-3 py-2 text-sm">
+            <strong className="tag-promo mr-1 text-sm">{preview}</strong>
             {ready && sample && type === "BUY_X_PAY_Y" && <> · ej.: {n} × {productLabel(sample)} = paga {m}</>}
             {ready && type === "BUY_X_PAY_Y" && " · si mezclan productos de la promoción, en cada grupo son gratis los más baratos."}
             {ready && type === "X_FOR_PRICE" && ` · cada grupo de ${n} unidades (pueden ser productos distintos de la promoción) cuesta ${formatCurrency(price)}.`}
@@ -274,7 +274,7 @@ function PromotionDialog({ promo, preset, onClose, onDone }: { promo: Promotion 
                     {itemIds.map((id) => {
                       const v = byId.get(id);
                       return (
-                        <li key={id} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs">
+                        <li key={id} className="inline-flex items-center gap-1 rounded-md border px-2 py-0.5 text-xs">
                           {v ? productLabel(v) : promo?.items.find((i) => i.variantId === id)?.name ?? id}
                           <button type="button" aria-label="Quitar" onClick={() => setItemIds((prev) => prev.filter((x) => x !== id))}><X className="h-3 w-3" /></button>
                         </li>

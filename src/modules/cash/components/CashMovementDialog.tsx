@@ -107,7 +107,7 @@ export function CashMovementDialog({
                 type="button"
                 className={`px-3 py-1 text-xs ${
                   type === "IN"
-                    ? "bg-emerald-600 text-white"
+                    ? "bg-success text-success-foreground"
                     : "bg-background text-emerald-700"
                 }`}
                 onClick={() => setType("IN")}
@@ -118,7 +118,7 @@ export function CashMovementDialog({
                 type="button"
                 className={`px-3 py-1 text-xs ${
                   type === "OUT"
-                    ? "bg-red-600 text-white"
+                    ? "bg-destructive text-destructive-foreground"
                     : "bg-background text-red-700"
                 }`}
                 onClick={() => setType("OUT")}
