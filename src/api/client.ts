@@ -283,6 +283,9 @@ export interface ApiClient {
   /** Quita el aviso del lote. */
   closeStockLot(id: string): Promise<{ id: string }>;
 
+  /** Historial de un producto en un local (kardex): cada entrada y salida con su saldo. ADMIN/MANAGER. */
+  getStockHistory(filters: { branchId: string; variantId: string; from: string; to: string }): Promise<import('@/types').StockHistory>;
+
   // Mermas (ADMIN/MANAGER)
   /** Mermas del período (días de Chile); sin branchId, de todas las sucursales del usuario. */
   getStockLosses(filters: { branchId?: string; from: string; to: string; reason?: import('@/types').StockLossReason }): Promise<import('@/types').StockLossReport>;

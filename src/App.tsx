@@ -23,6 +23,7 @@ const PurchaseEntryPage = lazy(() => import("@/modules/purchases/pages/PurchaseE
 const PurchaseListPage = lazy(() => import("@/modules/purchases/pages/PurchaseListPage"));
 const ReportsPage = lazy(() => import("@/modules/admin/pages/ReportsPage"));
 const StockPage = lazy(() => import("@/modules/admin/pages/StockPage"));
+const StockHistoryPage = lazy(() => import("@/modules/admin/pages/StockHistoryPage"));
 const EmployeesPage = lazy(() => import("@/modules/admin/pages/EmployeesPage"));
 const ReceiptPage = lazy(() => import("@/pages/ReceiptPage"));
 const CashClosePrintPage = lazy(() => import("@/pages/CashClosePrintPage"));
@@ -171,6 +172,7 @@ function AppRoutes() {
         <Route path="admin/mayorista" element={<WholesalePage />} />
         <Route path="admin/ingresar-factura" element={<PurchaseEntryPage />} />
         <Route path="admin/stock" element={<StockPage />} />
+        <Route path="admin/stock/historial" element={<StockHistoryPage />} />
         <Route path="admin/vencimientos" element={<ExpiryPage />} />
         <Route path="admin/mermas" element={<StockLossesPage />} />
         <Route path="admin/traslados" element={<TransfersPage />} />

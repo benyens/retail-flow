@@ -1,6 +1,12 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { StockService } from "./stock.service.js";
+import { StockHistoryService } from "./history.service.js";
+
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD)");
+const historyQuery = z.object({ branchId: z.string().min(1), variantId: z.string().min(1, "Elige un producto"), from: day, to: day })
+  .refine((q) => q.from <= q.to, "La fecha inicial debe ser anterior a la final")
+  .refine((q) => (Date.parse(q.to) - Date.parse(q.from)) / 86_400_000 <= 366, "El período máximo es de un año");
 
 const adjustmentSchema = z.object({
   branchId: z.string().min(1),
@@ -18,6 +24,16 @@ export async function stockRoutes(fastify: FastifyInstance) {
     const { branchId } = request.query as { branchId?: string };
     if (!branchId) return reply.status(422).send({ error: "VALIDATION_ERROR", message: "branchId es requerido" });
     return service.getStock(branchId);
+  });
+  // Historial de un producto en un local (kardex): entradas, salidas y saldo de cada movimiento.
+  const history = new StockHistoryService(fastify.prisma);
+  fastify.get("/api/v1/stock/history", { preHandler: rw }, async (request, reply) => {
+    const parsed = historyQuery.safeParse(request.query);
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message });
+    const { branchId, variantId, from, to } = parsed.data;
+    const result = await history.history(branchId, variantId, from, to);
+    if (!result) return reply.status(404).send({ error: "NOT_FOUND", message: "Producto no encontrado" });
+    return result;
   });
   fastify.get("/api/v1/stock/by-variant/:variantId", { preHandler: ro }, async (request) => {
     const { variantId } = request.params as { variantId: string };

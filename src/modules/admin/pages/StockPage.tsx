@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { useSearchParams } from "react-router-dom";
+import { Link, useSearchParams } from "react-router-dom";
 import { apiClient } from "@/api";
 import { useApp } from "@/state/AppContext";
 import type { Stock } from "@/types";
@@ -13,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Boxes, Search, SlidersHorizontal, BellRing } from "lucide-react";
+import { Boxes, Search, SlidersHorizontal, BellRing, History } from "lucide-react";
 import BarcodeScanButton from "@/components/BarcodeScanButton";
 
 interface StockRow {
@@ -129,9 +129,14 @@ export default function StockPage() {
 
   return (
     <div className="p-4 md:p-8 space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold flex items-center gap-2"><Boxes className="h-6 w-6" aria-hidden="true" />Stock</h1>
-        <p className="text-muted-foreground">{selectedBranch.name}</p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><Boxes className="h-6 w-6" aria-hidden="true" />Stock</h1>
+          <p className="text-muted-foreground">{selectedBranch.name}</p>
+        </div>
+        <Button variant="outline" asChild>
+          <Link to="/admin/stock/historial"><History className="h-4 w-4 mr-1" aria-hidden="true" />Historial de un producto</Link>
+        </Button>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
@@ -185,6 +190,9 @@ export default function StockPage() {
                   <Button variant="outline" size="sm" className="h-9" onClick={() => setAdjustTarget(row)}>
                     <SlidersHorizontal className="h-4 w-4 mr-1" aria-hidden="true" />Ajustar
                   </Button>
+                  <Button variant="outline" size="sm" className="h-9" asChild>
+                    <Link to={`/admin/stock/historial?producto=${row.variantId}`} aria-label={`Historial de ${row.productName}`}><History className="h-4 w-4" aria-hidden="true" /></Link>
+                  </Button>
                 </div>
               </div>
             </CardContent>
@@ -221,6 +229,9 @@ export default function StockPage() {
                     <Button variant="ghost" size="sm" onClick={() => setAdjustTarget(row)} aria-label={`Ajustar stock de ${row.productName}`}>
                       <SlidersHorizontal className="h-4 w-4 mr-1" aria-hidden="true" />Ajustar
                     </Button>
+                    <Button variant="ghost" size="sm" asChild>
+                      <Link to={`/admin/stock/historial?producto=${row.variantId}`} aria-label={`Historial de ${row.productName}`}><History className="h-4 w-4 mr-1" aria-hidden="true" />Historial</Link>
+                    </Button>
                   </TableCell>
                 </TableRow>
               ))}
@@ -238,12 +249,15 @@ export default function StockPage() {
             </DialogHeader>
             <div className="space-y-1">
               <Label htmlFor="adjust-qty">Cantidad (positiva suma, negativa resta)</Label>
-              <Input id="adjust-qty" type="number" inputMode="decimal" value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} placeholder="ej: -2 (merma) o 10 (conteo físico)" />
+              <Input id="adjust-qty" type="number" inputMode="decimal" value={adjustQty} onChange={(e) => setAdjustQty(e.target.value)} placeholder="ej: 10 (conteo físico) o -1 (error de carga)" />
             </div>
             <div className="space-y-1">
               <Label htmlFor="adjust-notes">Motivo</Label>
-              <Input id="adjust-notes" value={adjustNotes} onChange={(e) => setAdjustNotes(e.target.value)} placeholder="ej: Merma por rotura, conteo físico mensual…" />
+              <Input id="adjust-notes" value={adjustNotes} onChange={(e) => setAdjustNotes(e.target.value)} placeholder="ej: conteo físico mensual, error al ingresar…" />
             </div>
+            <p className="text-xs text-muted-foreground">
+              Si se rompió, venció, se perdió o se usó en el local, regístralo en <Link to="/admin/mermas" className="underline underline-offset-2">Mermas</Link>: queda con su motivo y su costo.
+            </p>
             <DialogFooter className="gap-2 sm:gap-0">
               <Button type="button" variant="outline" onClick={() => setAdjustTarget(null)} disabled={isSubmitting}>Cancelar</Button>
               <Button type="submit" disabled={isSubmitting}>{isSubmitting ? "Aplicando…" : "Aplicar ajuste"}</Button>

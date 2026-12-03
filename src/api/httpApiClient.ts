@@ -312,6 +312,9 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
     return put(`/stock-lots/${encodeURIComponent(id)}`, patch);
   }
   closeStockLot(id: string): Promise<{ id: string }> { return post(`/stock-lots/${encodeURIComponent(id)}/close`, {}); }
+  getStockHistory(filters: { branchId: string; variantId: string; from: string; to: string }): Promise<import('@/types').StockHistory> {
+    return get(`/stock/history${qs({ branchId: filters.branchId, variantId: filters.variantId, from: filters.from, to: filters.to })}`);
+  }
   getStockLosses(filters: { branchId?: string; from: string; to: string; reason?: import('@/types').StockLossReason }): Promise<import('@/types').StockLossReport> {
     return get(`/stock-losses${qs({ branchId: filters.branchId, from: filters.from, to: filters.to, reason: filters.reason })}`);
   }

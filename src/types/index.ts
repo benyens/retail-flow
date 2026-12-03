@@ -880,6 +880,51 @@ export interface VatReport {
   history: { month: string; netSales: number; debit: number; credit: number; result: number }[];
 }
 
+// ============ Historial de stock (kardex) ============
+
+export interface StockHistoryEntry {
+  /** Línea del movimiento. */
+  id: string;
+  movementId: string;
+  createdAt: string;
+  type: InventoryMovementType;
+  /** Qué fue, en palabras: "Boleta N° 123", "Compra · factura 4567 de …", "Traslado N° 5 enviado a …". */
+  label: string;
+  /** Motivo o nota del movimiento, si tiene. */
+  detail?: string;
+  /** Ruta interna donde ver el documento (comprobante, conteo, traslados…). */
+  link?: string;
+  /** Positivo entra, negativo sale. */
+  quantity: number;
+  previousStock: number;
+  newStock: number;
+  userName: string;
+  /** El stock antes de este movimiento no calza con el saldo del anterior: cambió sin quedar registrado. */
+  gap?: number;
+}
+export interface StockHistory {
+  branchId: string;
+  branchName: string;
+  variantId: string;
+  productName: string;
+  sku: string;
+  currentStock: number;
+  from: string;
+  to: string;
+  /** Stock al empezar el período. */
+  opening: number;
+  /** Stock después del último movimiento del período. */
+  closing: number;
+  /** De todo el período (aunque `entries` venga cortado). */
+  totals: { in: number; out: number; count: number; gaps: number };
+  byType: { type: InventoryMovementType; in: number; out: number; count: number }[];
+  /** Los más nuevos primero; como máximo 1000 (`truncated`). */
+  entries: StockHistoryEntry[];
+  truncated: boolean;
+  /** El stock actual no calza con el saldo del último movimiento (solo si el período llega hasta hoy). */
+  currentGap?: number;
+}
+
 // ============ Mermas ============
 
 export type StockLossReason = 'EXPIRED' | 'DAMAGED' | 'THEFT' | 'INTERNAL_USE' | 'OTHER';

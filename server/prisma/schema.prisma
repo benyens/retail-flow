@@ -263,6 +263,8 @@ model InventoryLine {
 
   movement InventoryMovement @relation(fields: [movementId], references: [id], onDelete: Cascade)
 
+  @@index([variantId])
+  @@index([movementId])
   @@map("inventory_lines")
 }
 

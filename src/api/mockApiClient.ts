@@ -1472,6 +1472,16 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
   async writeOffStockLot(_id: string, _input: { quantity: number; notes?: string }): Promise<{ id: string; quantity: number; stock: number; closed: boolean }> { throw new Error('No disponible en el modo de prueba'); }
   async updateStockLot(_id: string, _patch: { quantity?: number; expiryDate?: string; notes?: string | null }): Promise<{ id: string; quantity: number; expiryDate: string; closed: boolean }> { throw new Error('No disponible en el modo de prueba'); }
   async closeStockLot(_id: string): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
+  async getStockHistory(filters: { branchId: string; variantId: string; from: string; to: string }): Promise<import('@/types').StockHistory> {
+    await delay(100);
+    const v = getAllVariantsWithProducts().find((x) => x.id === filters.variantId);
+    const stock = mockState.stock.find((s) => s.branchId === filters.branchId && s.variantId === filters.variantId)?.quantity ?? 0;
+    return {
+      branchId: filters.branchId, branchName: '', variantId: filters.variantId, productName: v?.name ?? '', sku: v?.sku ?? '',
+      currentStock: stock, from: filters.from, to: filters.to, opening: stock, closing: stock,
+      totals: { in: 0, out: 0, count: 0, gaps: 0 }, byType: [], entries: [], truncated: false,
+    };
+  }
   async getStockLosses(filters: { branchId?: string; from: string; to: string; reason?: import('@/types').StockLossReason }): Promise<import('@/types').StockLossReport> {
     await delay(100);
     return { from: filters.from, to: filters.to, totals: { count: 0, units: 0, value: 0, withoutCost: 0 }, byReason: [], byProduct: [], items: [] };

@@ -210,4 +210,6 @@
   table.table-cards td[data-label=""]::before { content: none; }
   table.table-cards td[colspan] { justify-content: center; text-align: center; }
   table.table-cards td[colspan]::before { content: none; }
+  /* Celda sin valor: en la tarjeta no se muestra (en escritorio queda la columna vacía). */
+  table.table-cards td[data-empty] { display: none; }
 }

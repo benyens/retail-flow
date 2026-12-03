@@ -934,6 +934,61 @@ try {
     assert.equal(await app.prisma.auditLog.count({ where: { action: { in: ['REGISTER_STOCK_LOSS', 'VOID_STOCK_LOSS'] }, userId: mgrB.user.id } }), 2); checks++;
   }
 
+  // ---------------- Historial de stock (kardex) ----------------
+  {
+    await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: B.id, dryRun: false, rows: [{ row: 2, sku: `${run}-K1`, name: `${run} Kardex`, price: 2000, cost: 800, stock: 10 }] });
+    const kv = await app.prisma.variant.findFirstOrThrow({ where: { sku: `${run}-K1` } });
+    await req(mgrB.token, 'POST', '/purchases', { branchId: B.id, supplierId: supplier.id, invoiceNumber: `${run}-K`, invoiceDate: chileToday, lines: [{ variantId: kv.id, quantity: 5, unitCost: 800 }] }, 201);
+    const sK = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regB.id, initialFund: 0 }, 201);
+    const saleK = await req(mgrB.token, 'POST', '/sales', { branchId: B.id, sessionId: sK.id, customerId: null, docType: 'BOLETA', payments: [{ method: 'CASH', amount: 4000 }],
+      lines: [{ variantId: kv.id, variantGroupId: kv.variantGroupId, quantity: 2, unitPrice: 2000, priceSource: 'NORMAL', discountAmount: 0, subtotal: 4000 }] }, 201);
+    await req(mgrB.token, 'POST', `/cash-sessions/${sK.id}/close`, { declaredCash: 4000 });
+    await req(mgrB.token, 'POST', '/stock-losses', { branchId: B.id, reason: 'DAMAGED', lines: [{ variantId: kv.id, quantity: 1 }] }, 201);
+    await req(mgrB.token, 'POST', '/stock-transfers', { fromBranchId: B.id, toBranchId: A.id, lines: [{ variantId: kv.id, quantity: 2 }] }, 201);
+    await req(mgrB.token, 'POST', '/stock/adjustments', { branchId: B.id, variantId: kv.id, quantity: 1, notes: 'Apareció en bodega' }, 201);
+    type History = { opening: number; closing: number; currentStock: number; currentGap?: number; truncated: boolean;
+      totals: { in: number; out: number; count: number; gaps: number }; byType: { type: string; in: number; out: number; count: number }[];
+      entries: { id: string; movementId: string; type: string; label: string; detail?: string; link?: string; quantity: number; previousStock: number; newStock: number; userName: string; gap?: number }[] };
+    const hist = (q = `from=${chileToday}&to=${chileToday}`, token = mgrB.token) => req(token, 'GET', `/stock/history?branchId=${B.id}&variantId=${kv.id}&${q}`) as Promise<History>;
+    const h = await hist();
+    assert.deepEqual(h.entries.map((e) => [e.type, e.quantity, e.newStock]).reverse(),
+      [['ADJUSTMENT', 10, 10], ['PURCHASE', 5, 15], ['SALE', -2, 13], ['ADJUSTMENT', -1, 12], ['TRANSFER', -2, 10], ['ADJUSTMENT', 1, 11]]); checks++;
+    assert.deepEqual([h.opening, h.closing, h.currentStock, h.totals, h.currentGap, h.truncated], [0, 11, 11, { in: 16, out: 5, count: 6, gaps: 0 }, undefined, false]); checks++;
+    const [adj, transfer, loss, sale, purchase, imported] = h.entries;
+    assert.deepEqual([imported!.label, sale!.label, sale!.link, adj!.label, adj!.detail, adj!.userName],
+      ['Carga desde Excel', `Boleta N° ${saleK.document.folio}`, `/comprobante/${saleK.document.id}`, 'Ajuste manual', 'Apareció en bodega', mgrB.user.name]); checks++;
+    assert.ok(purchase!.label.startsWith(`Compra · factura ${run}-K de `) && loss!.label.startsWith('Merma: Dañado o roto') && /^Traslado N° \d+ enviado a /.test(transfer!.label)); checks++;
+    assert.deepEqual(h.byType.find((t) => t.type === 'ADJUSTMENT'), { type: 'ADJUSTMENT', in: 11, out: 1, count: 3 }); checks++;
+    // Dos movimientos casi simultáneos con la hora invertida se ordenan por el saldo, sin falsos saltos.
+    await req(mgrB.token, 'POST', '/stock/adjustments', { branchId: B.id, variantId: kv.id, quantity: 1, notes: 'X' }, 201);
+    await req(mgrB.token, 'POST', '/stock/adjustments', { branchId: B.id, variantId: kv.id, quantity: -1, notes: 'Y' }, 201);
+    const [mY, mX] = await app.prisma.inventoryMovement.findMany({ where: { branchId: B.id, notes: { in: ['X', 'Y'] }, lines: { some: { variantId: kv.id } } }, orderBy: { createdAt: 'desc' } });
+    await app.prisma.inventoryMovement.update({ where: { id: mY!.id }, data: { createdAt: new Date(mX!.createdAt.getTime() - 1) } });
+    const h2 = await hist();
+    assert.deepEqual([h2.totals.gaps, h2.entries.slice(0, 2).map((e) => e.detail), h2.closing], [0, ['Y', 'X'], 11]); checks++;
+    // Un cambio de stock sin movimiento queda marcado en el siguiente; si es el último, contra el stock actual.
+    await app.prisma.stock.update({ where: { branchId_variantId: { branchId: B.id, variantId: kv.id } }, data: { quantity: { increment: 3 } } });
+    await req(mgrB.token, 'POST', '/stock/adjustments', { branchId: B.id, variantId: kv.id, quantity: 1, notes: 'Después del salto' }, 201);
+    await app.prisma.stock.update({ where: { branchId_variantId: { branchId: B.id, variantId: kv.id } }, data: { quantity: { increment: 2 } } });
+    const h3 = await hist();
+    assert.deepEqual([h3.entries[0]!.gap, h3.entries[0]!.previousStock, h3.totals.gaps, h3.closing, h3.currentStock, h3.currentGap], [3, 14, 1, 15, 17, 2]); checks++;
+    // Un período sin movimientos muestra el stock que había entonces.
+    const yesterday = new Date(Date.parse(`${chileToday}T12:00:00Z`) - 86_400_000).toISOString().slice(0, 10);
+    const h4 = await hist(`from=${yesterday}&to=${yesterday}`);
+    assert.deepEqual([h4.entries.length, h4.opening, h4.closing, h4.currentGap], [0, 0, 0, undefined]); checks++;
+    // Permisos y validación.
+    await req(cashier.token, 'GET', `/stock/history?branchId=${A.id}&variantId=${kv.id}&from=${chileToday}&to=${chileToday}`, undefined, 403);
+    await req(mgrB.token, 'GET', `/stock/history?branchId=${A.id}&variantId=${kv.id}&from=${chileToday}&to=${chileToday}`, undefined, 403);
+    await req(mgrB.token, 'GET', `/stock/history?branchId=${B.id}&variantId=${kv.id}&from=${chileToday}&to=2020-01-01`, undefined, 422);
+    await req(mgrB.token, 'GET', `/stock/history?branchId=${B.id}&variantId=nope&from=${chileToday}&to=${chileToday}`, undefined, 404);
+    // El traslado recibido aparece en el destino como entrada.
+    const tr = await app.prisma.stockTransfer.findFirstOrThrow({ where: { fromBranchId: B.id, lines: { some: { variantId: kv.id } } }, include: { lines: true } });
+    await req(admin.token, 'POST', `/stock-transfers/${tr.id}/receive`, { lines: [{ lineId: tr.lines[0]!.id, receivedQuantity: 2 }] });
+    const hA = await req(admin.token, 'GET', `/stock/history?branchId=${A.id}&variantId=${kv.id}&from=${chileToday}&to=${chileToday}`) as History;
+    assert.deepEqual(hA.entries.map((e) => [e.type, e.quantity, e.newStock]), [['TRANSFER', 2, 2]]); checks++;
+    assert.match(hA.entries[0]!.label, /recibido desde/); checks++;
+  }
+
   // ---------------- Ediciones parciales (zod 4) ----------------
   // zod 4 aplica los valores por defecto dentro de .partial(): editar un campo no debe reactivar nada.
   {
@@ -951,7 +1006,7 @@ try {
     assert.deepEqual([catEdited.isActive, catEdited.description], [false, 'Temporada']); checks++;
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas).`);
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas, historial de stock).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });
