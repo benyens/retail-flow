@@ -66,6 +66,18 @@ export class AccessService {
       const resource = await this.prisma.warrantyClaim.findUnique({ where: { id }, select: { branchId: true } });
       if (!resource || !allowed(resource.branchId)) return false;
     }
+    // Una devolución a proveedor desde una factura: la factura tiene que ser de un local del usuario.
+    for (const source of [query, body]) {
+      if (source.purchaseInvoiceId != null) {
+        if (typeof source.purchaseInvoiceId !== 'string') return false;
+        const invoice = await this.prisma.purchaseInvoice.findUnique({ where: { id: source.purchaseInvoiceId }, select: { branchId: true } });
+        if (!invoice || !allowed(invoice.branchId)) return false;
+      }
+    }
+    if (route.startsWith('/api/v1/supplier-returns/:id')) {
+      const resource = await this.prisma.supplierReturn.findUnique({ where: { id }, select: { branchId: true } });
+      if (!resource || !allowed(resource.branchId)) return false;
+    }
     // Un reclamo desde una venta: la venta tiene que ser de un local del usuario.
     if (body.salesLineId != null) {
       if (typeof body.salesLineId !== 'string') return false;

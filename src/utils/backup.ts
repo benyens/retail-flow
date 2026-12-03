@@ -19,6 +19,7 @@ export const BACKUP_SHEETS: { name: string; description: string; full?: boolean 
   { name: 'Cierres de caja', description: 'Cada cierre con lo esperado, lo contado y la diferencia (también de tarjetas)' },
   { name: 'Fiado', description: 'Compras fiadas, abonos y ajustes de las cuentas de clientes' },
   { name: 'Mermas', description: 'Bajas por vencidos, dañados, robos y consumo interno, con su valor a costo' },
+  { name: 'Devoluciones a proveedor', description: 'Productos devueltos a proveedores, con factura, nota de crédito y costo' },
 ];
 
 const FORMATS: Partial<Record<BackupColumnKind, string>> = {

@@ -109,6 +109,8 @@ export class StockHistoryService {
         case "StockLoss":
         case "StockLossVoid": return { label: notes ?? "Merma", link: "/admin/mermas" };
         case "StockLot": return { label: notes ?? "Baja de lote vencido", link: "/admin/vencimientos" };
+        case "SupplierReturn":
+        case "SupplierReturnVoid": return { label: notes ?? "Devolución a proveedor", link: "/admin/devoluciones-proveedor" };
         case "CatalogImport": return { label: "Carga desde Excel" };
         default: return { label: m.type === "ADJUSTMENT" ? "Ajuste manual" : m.type, detail: notes };
       }

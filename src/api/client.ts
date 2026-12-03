@@ -283,6 +283,17 @@ export interface ApiClient {
   /** Quita el aviso del lote. */
   closeStockLot(id: string): Promise<{ id: string }>;
 
+  // Devoluciones a proveedor (ADMIN/MANAGER)
+  /** Del período (días de Chile); sin branchId, de todas las sucursales del usuario. */
+  getSupplierReturns(filters: { branchId?: string; supplierId?: string; from: string; to: string }): Promise<import('@/types').SupplierReturnList>;
+  getSupplierReturn(id: string): Promise<import('@/types').SupplierReturn>;
+  /** Lo que todavía se puede devolver de una factura. */
+  getSupplierReturnable(purchaseInvoiceId: string): Promise<import('@/types').SupplierReturnable>;
+  /** Saca del stock y descuenta el valor (con IVA) del saldo de la factura, si viene de una. */
+  createSupplierReturn(input: import('@/types').SupplierReturnInput): Promise<import('@/types').SupplierReturn>;
+  /** Devuelve el stock y el descuento de la factura. */
+  voidSupplierReturn(id: string): Promise<import('@/types').SupplierReturn>;
+
   /** Historial de un producto en un local (kardex): cada entrada y salida con su saldo. ADMIN/MANAGER. */
   getStockHistory(filters: { branchId: string; variantId: string; from: string; to: string }): Promise<import('@/types').StockHistory>;
 

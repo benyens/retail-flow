@@ -256,6 +256,9 @@ export class CatalogService {
     if (await this.prisma.stockLoss.count({ where: { variantId: id } })) {
       throw new CatalogConflictError("La variante tiene mermas registradas; desactívala (isActive: false) en vez de eliminarla");
     }
+    if (await this.prisma.supplierReturnLine.count({ where: { variantId: id } })) {
+      throw new CatalogConflictError("La variante tiene devoluciones a proveedor; desactívala (isActive: false) en vez de eliminarla");
+    }
     await this.prisma.variant.delete({ where: { id } });
   }
 

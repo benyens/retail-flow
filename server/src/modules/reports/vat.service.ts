@@ -19,7 +19,8 @@ const round = (t: Totals): Totals => ({ count: t.count, net: Math.round(t.net), 
 /**
  * IVA estimado de un mes con lo registrado en el sistema: débito = IVA de boletas y facturas
  * emitidas − IVA de notas de crédito (por mes en horario de Chile); crédito = IVA de las facturas
- * de compra ingresadas (por su fecha). Resultado = débito − crédito (negativo = remanente a favor).
+ * de compra ingresadas (por su fecha) − IVA de las devoluciones a proveedor (por su día en Chile,
+ * sin las anuladas). Resultado = débito − crédito (negativo = remanente a favor).
  * Trae el mes por local y los 6 meses hasta el pedido. No reemplaza al F29 del contador.
  */
 export class VatService {
@@ -31,7 +32,7 @@ export class VatService {
     const branches = await this.prisma.branch.findMany({ where: { id: { in: branchIds } }, select: { id: true, name: true }, orderBy: { name: 'asc' } });
     type SaleRow = { month: string; docType: string; branchId: string; count: bigint; net: Prisma.Decimal | null; tax: Prisma.Decimal | null; total: Prisma.Decimal | null };
     type BuyRow = { month: string; branchId: string; count: bigint; net: Prisma.Decimal | null; tax: Prisma.Decimal | null; total: Prisma.Decimal | null };
-    const [sales, purchases] = branchIds.length === 0 ? [[], []] as [SaleRow[], BuyRow[]] : await Promise.all([
+    const [sales, purchases, returns] = branchIds.length === 0 ? [[], [], []] as [SaleRow[], BuyRow[], BuyRow[]] : await Promise.all([
       this.prisma.$queryRaw<SaleRow[]>`
         SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Santiago', 'YYYY-MM') AS month,
                "docType"::text AS "docType", "branchId", count(*) AS count, sum(subtotal) AS net, sum(tax) AS tax, sum(total) AS total
@@ -45,17 +46,26 @@ export class VatService {
         WHERE "branchId" = ANY(${branchIds}::text[])
           AND "invoiceDate" >= ${new Date(`${first}-01T00:00:00Z`)} AND "invoiceDate" < ${new Date(`${after}-01T00:00:00Z`)}
         GROUP BY 1, 2`,
+      this.prisma.$queryRaw<BuyRow[]>`
+        SELECT to_char(("createdAt" AT TIME ZONE 'UTC') AT TIME ZONE 'America/Santiago', 'YYYY-MM') AS month, "branchId",
+               count(*) AS count, sum(subtotal) AS net, sum(tax) AS tax, sum(total) AS total
+        FROM supplier_returns
+        WHERE "voidedAt" IS NULL AND "branchId" = ANY(${branchIds}::text[])
+          AND "createdAt" >= ${chileDayStart(`${first}-01`)} AND "createdAt" < ${chileDayStart(`${after}-01`)}
+        GROUP BY 1, 2`,
     ]);
 
     const build = (filter: (r: { month: string; branchId: string }) => boolean) => {
-      const boletas = zero(), facturas = zero(), creditNotes = zero(), bought = zero();
+      const boletas = zero(), facturas = zero(), creditNotes = zero(), bought = zero(), returned = zero();
       for (const r of sales.filter(filter)) addTo(r.docType === 'BOLETA' ? boletas : r.docType === 'FACTURA' ? facturas : creditNotes, r);
       for (const r of purchases.filter(filter)) addTo(bought, r);
+      for (const r of returns.filter(filter)) addTo(returned, r);
       const debit = Math.round(boletas.tax + facturas.tax - creditNotes.tax);
-      const credit = Math.round(bought.tax);
+      const credit = Math.round(bought.tax - returned.tax);
       return {
         sales: { boletas: round(boletas), facturas: round(facturas), creditNotes: round(creditNotes) },
         purchases: round(bought),
+        supplierReturns: round(returned),
         netSales: Math.round(boletas.net + facturas.net - creditNotes.net),
         debit, credit, result: debit - credit,
       };

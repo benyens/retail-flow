@@ -2,6 +2,7 @@ import type { PrismaClient } from "@prisma/client";
 import { AuditService } from "./audit.service.js";
 import { chileDayStart } from "./report.service.js";
 import { REASON_LABEL } from "../stock/loss.service.js";
+import { RETURN_REASON_LABEL } from "../purchases/supplier-return.service.js";
 
 export class BackupTooLargeError extends Error {
   readonly statusCode = 422;
@@ -96,7 +97,7 @@ export class BackupService {
     const priceOf = new Map(prices.map((p) => [`${p.variantId}|${p.priceListId}`, Number(p.price)]));
     const listsWithPrices = new Set(prices.map((p) => p.priceListId));
 
-    const [docs, purchases, expenses, movements, sessions, entries, losses] = await Promise.all([
+    const [docs, purchases, expenses, movements, sessions, entries, losses, returnLines] = await Promise.all([
       this.prisma.salesDocument.findMany({
         where: { createdAt: inRange, branchId: inBranches }, orderBy: { createdAt: "asc" },
         include: { lines: true, payments: true, cashSession: { select: { cashRegisterId: true } } },
@@ -110,6 +111,11 @@ export class BackupService {
       this.prisma.cashSession.findMany({ where: { closedAt: inRange, cashRegister: { branchId: inBranches } }, include: { cashRegister: true }, orderBy: { closedAt: "asc" } }),
       this.prisma.customerAccountEntry.findMany({ where: { createdAt: inRange, branchId: inBranches }, orderBy: { createdAt: "asc" } }),
       this.prisma.stockLoss.findMany({ where: { createdAt: inRange, branchId: inBranches }, orderBy: { createdAt: "asc" } }),
+      this.prisma.supplierReturnLine.findMany({
+        where: { supplierReturn: { createdAt: inRange, branchId: inBranches } },
+        include: { supplierReturn: { include: { supplier: { select: { name: true } }, purchaseInvoice: { select: { invoiceNumber: true } } } } },
+        orderBy: [{ supplierReturn: { createdAt: "asc" } }, { id: "asc" }],
+      }),
     ]);
 
     type V = (typeof variants)[number];
@@ -266,6 +272,21 @@ export class BackupService {
         ["Registró", "text", (l) => userName.get(l.createdBy) ?? null],
         ["Origen", "text", (l) => (l.lotId ? "Vencimientos" : "Mermas")],
         ["Estado", "text", (l) => (l.voidedAt ? "Anulada" : "Vigente")],
+      ]),
+      sheet("Devoluciones a proveedor", returnLines, [
+        ["Fecha", "datetime", (l) => at(l.supplierReturn.createdAt)],
+        ["Local", "text", (l) => branchName.get(l.supplierReturn.branchId) ?? null],
+        ["N°", "number", (l) => l.supplierReturn.number],
+        ["Proveedor", "text", (l) => l.supplierReturn.supplier.name],
+        ["Factura", "text", (l) => l.supplierReturn.purchaseInvoice?.invoiceNumber ?? null],
+        ["Nota de crédito", "text", (l) => l.supplierReturn.creditNoteNumber ?? null],
+        ["Motivo", "text", (l) => RETURN_REASON_LABEL[l.supplierReturn.reason]],
+        ["SKU", "text", (l) => variantById.get(l.variantId)?.sku ?? null],
+        ["Producto", "text", (l) => { const v = variantById.get(l.variantId); return v ? label(v) : l.variantId; }],
+        ["Cantidad", "number", (l) => Number(l.quantity)],
+        ["Costo neto unitario", "money", (l) => Number(l.unitCost)],
+        ["Subtotal neto", "money", (l) => Number(l.subtotal)],
+        ["Estado", "text", (l) => (l.supplierReturn.voidedAt ? "Anulada" : "Vigente")],
       ]),
     ];
 

@@ -28,6 +28,8 @@ const EmployeesPage = lazy(() => import("@/modules/admin/pages/EmployeesPage"));
 const ReceiptPage = lazy(() => import("@/pages/ReceiptPage"));
 const CashClosePrintPage = lazy(() => import("@/pages/CashClosePrintPage"));
 const QuotePrintPage = lazy(() => import("@/pages/QuotePrintPage"));
+const SupplierReturnPrintPage = lazy(() => import("@/pages/SupplierReturnPrintPage"));
+const SupplierReturnsPage = lazy(() => import("@/modules/purchases/pages/SupplierReturnsPage"));
 const WarrantyPrintPage = lazy(() => import("@/pages/WarrantyPrintPage"));
 const DaySummaryPrintPage = lazy(() => import("@/pages/DaySummaryPrintPage"));
 const DaySummaryPage = lazy(() => import("@/modules/admin/pages/DaySummaryPage"));
@@ -98,6 +100,13 @@ function AppRoutes() {
         </ProtectedRoute>
       } />
 
+      <Route path="/devolucion-proveedor/:id/imprimir" element={
+        <ProtectedRoute>
+          <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
+            <SupplierReturnPrintPage />
+          </Suspense>
+        </ProtectedRoute>
+      } />
       <Route path="/cotizacion/:id/imprimir" element={
         <ProtectedRoute>
           <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
@@ -179,6 +188,7 @@ function AppRoutes() {
         <Route path="admin/inventario" element={<StockCountPage />} />
         <Route path="admin/inventario/:id" element={<StockCountPage />} />
         <Route path="admin/facturas" element={<PurchaseListPage />} />
+        <Route path="admin/devoluciones-proveedor" element={<SupplierReturnsPage />} />
         <Route path="admin/purchases" element={<Navigate to="/admin/facturas" replace />} />
         <Route path="admin/employees" element={<EmployeesPage />} />
         <Route path="admin/reports" element={<ReportsPage />} />

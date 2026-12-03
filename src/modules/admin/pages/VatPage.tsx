@@ -32,7 +32,9 @@ function vatText(v: VatReport, ppm: number | null, rate: number | null) {
     line(`Facturas (${v.sales.facturas.count}) IVA`, v.sales.facturas.tax),
     line(`Notas de crédito (${v.sales.creditNotes.count}) IVA`, -v.sales.creditNotes.tax),
     line("Débito fiscal", v.debit),
-    line(`Facturas de compra (${v.purchases.count}) IVA crédito`, v.credit),
+    ...(v.supplierReturns?.count
+      ? [line(`Facturas de compra (${v.purchases.count}) IVA`, v.purchases.tax), line(`Devoluciones a proveedor (${v.supplierReturns.count}) IVA`, -v.supplierReturns.tax), line("Crédito fiscal", v.credit)]
+      : [line(`Facturas de compra (${v.purchases.count}) IVA crédito`, v.credit)]),
     v.result >= 0 ? line("IVA a pagar", v.result) : line("Remanente a favor", -v.result),
     line("Ventas netas (sin IVA)", v.netSales),
     ...(ppm != null && rate != null ? [line(`PPM ${String(rate).replace(".", ",")}%`, ppm)] : []),
@@ -93,7 +95,7 @@ export default function VatPage() {
             <Card><CardContent className="p-4">
               <p className="text-sm text-muted-foreground">IVA de compras (crédito)</p>
               <p className="text-2xl font-bold tabular-nums">{formatCurrency(v.credit)}</p>
-              <p className="text-xs text-muted-foreground">{v.purchases.count} factura{v.purchases.count === 1 ? "" : "s"} de compra · neto {formatCurrency(v.purchases.net)}</p>
+              <p className="text-xs text-muted-foreground">{v.purchases.count} factura{v.purchases.count === 1 ? "" : "s"} de compra · neto {formatCurrency(v.purchases.net)}{v.supplierReturns?.count ? ` · menos ${formatCurrency(v.supplierReturns.tax)} de devoluciones` : ""}</p>
             </CardContent></Card>
           </div>
 
@@ -108,6 +110,12 @@ export default function VatPage() {
                   <tr className="border-t"><td className="py-1">Notas de crédito</td><td className="text-right">{v.sales.creditNotes.count}</td><td className="text-right">−{formatCurrency(v.sales.creditNotes.net)}</td><td className="text-right">−{formatCurrency(v.sales.creditNotes.tax)}</td></tr>
                   <tr className="border-t font-medium"><td className="py-1">Débito fiscal</td><td /><td className="text-right">{formatCurrency(v.netSales)}</td><td className="text-right">{formatCurrency(v.debit)}</td></tr>
                   <tr className="border-t"><td className="py-1">Facturas de compra</td><td className="text-right">{v.purchases.count}</td><td className="text-right">{formatCurrency(v.purchases.net)}</td><td className="text-right">{formatCurrency(v.purchases.tax)}</td></tr>
+                  {!!v.supplierReturns?.count && (
+                    <>
+                      <tr className="border-t"><td className="py-1">Devoluciones a proveedor</td><td className="text-right">{v.supplierReturns.count}</td><td className="text-right">−{formatCurrency(v.supplierReturns.net)}</td><td className="text-right">−{formatCurrency(v.supplierReturns.tax)}</td></tr>
+                      <tr className="border-t font-medium"><td className="py-1">Crédito fiscal</td><td /><td /><td className="text-right">{formatCurrency(v.credit)}</td></tr>
+                    </>
+                  )}
                 </tbody>
               </table>
               <div className="flex flex-wrap items-end gap-3 border-t pt-3">
@@ -159,7 +167,7 @@ export default function VatPage() {
             <summary className="cursor-pointer font-medium">Cómo se calcula y qué no incluye</summary>
             <ul className="mt-2 list-disc space-y-1 pl-5 text-muted-foreground">
               <li>Débito: IVA de las boletas y facturas emitidas en el mes (hora de Chile) menos el de las notas de crédito. Las ventas anuladas no cuentan.</li>
-              <li>Crédito: IVA de las facturas de compra ingresadas en el sistema, según su fecha.</li>
+              <li>Crédito: IVA de las facturas de compra ingresadas en el sistema, según su fecha, menos el de las devoluciones a proveedor del mes (las notas de crédito que debe emitir el proveedor).</li>
               <li>No incluye gastos con factura que no se ingresaron como compra (luz, internet, arriendo con IVA), retenciones ni otros impuestos.</li>
               <li>Es una guía para conversar con tu contador: la declaración (F29) la hace él con los documentos del SII.</li>
             </ul>

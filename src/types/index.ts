@@ -867,17 +867,90 @@ export interface VatReport {
   sales: { boletas: VatTotals; facturas: VatTotals; creditNotes: VatTotals };
   /** Facturas de compra ingresadas (por su fecha). */
   purchases: VatTotals;
+  /** Devoluciones a proveedor del mes (su IVA se resta del crédito). */
+  supplierReturns?: VatTotals;
   /** Ventas netas (sin IVA) − notas de crédito: base del PPM. */
   netSales: number;
   /** IVA de ventas − IVA de notas de crédito. */
   debit: number;
-  /** IVA de las facturas de compra. */
+  /** IVA de las facturas de compra − IVA de las devoluciones a proveedor. */
   credit: number;
   /** débito − crédito (negativo = remanente a favor). */
   result: number;
   byBranch: { branchId: string; branchName: string; netSales: number; debit: number; credit: number; result: number }[];
   /** Los 6 meses hasta el pedido, del más antiguo al más nuevo. */
   history: { month: string; netSales: number; debit: number; credit: number; result: number }[];
+}
+
+// ============ Devoluciones a proveedor ============
+
+export type SupplierReturnReason = 'DEFECTIVE' | 'EXPIRED' | 'WRONG_ITEM' | 'OVERSTOCK' | 'OTHER';
+export interface SupplierReturnLine {
+  id: string;
+  variantId: string;
+  sku: string;
+  productName: string;
+  quantity: number;
+  /** Costo neto por unidad que acredita el proveedor. */
+  unitCost: number;
+  subtotal: number;
+}
+export interface SupplierReturn {
+  id: string;
+  number: number;
+  branchId: string;
+  branchName: string;
+  supplierId: string;
+  supplierName: string;
+  supplierRut: string;
+  purchaseInvoiceId?: string;
+  invoiceNumber?: string;
+  reason: SupplierReturnReason;
+  creditNoteNumber?: string;
+  notes?: string;
+  subtotal: number;
+  tax: number;
+  total: number;
+  /** Descontado de la factura de origen. */
+  appliedAmount: number;
+  /** total − descontado: queda a favor con el proveedor (0 si se anuló). */
+  creditBalance: number;
+  createdAt: string;
+  createdByName: string;
+  voidedAt?: string;
+  voidedByName?: string;
+  lines: SupplierReturnLine[];
+  /** Solo en el detalle: para imprimir la guía. */
+  company?: { name: string; rut: string };
+  branchAddress?: string;
+}
+export interface SupplierReturnList {
+  from: string;
+  to: string;
+  /** Sin las anuladas. */
+  totals: { count: number; subtotal: number; tax: number; total: number; applied: number; creditBalance: number };
+  /** Hasta 500, las más nuevas primero (incluye anuladas). */
+  items: SupplierReturn[];
+}
+/** Lo que se puede devolver de una factura: lo comprado menos lo ya devuelto. */
+export interface SupplierReturnable {
+  purchaseInvoiceId: string;
+  invoiceNumber: string;
+  supplierId: string;
+  supplierName: string;
+  branchId: string;
+  /** Saldo por pagar de la factura (de ahí se descuenta la devolución). */
+  pending: number;
+  lines: { variantId: string; sku: string; productName: string; bought: number; returned: number; returnable: number; unitCost: number }[];
+}
+export interface SupplierReturnInput {
+  branchId: string;
+  supplierId: string;
+  purchaseInvoiceId?: string;
+  reason: SupplierReturnReason;
+  creditNoteNumber?: string;
+  notes?: string;
+  lines: { variantId: string; quantity: number; unitCost: number }[];
 }
 
 // ============ Historial de stock (kardex) ============

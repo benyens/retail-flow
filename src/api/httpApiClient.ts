@@ -312,6 +312,15 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
     return put(`/stock-lots/${encodeURIComponent(id)}`, patch);
   }
   closeStockLot(id: string): Promise<{ id: string }> { return post(`/stock-lots/${encodeURIComponent(id)}/close`, {}); }
+  getSupplierReturns(filters: { branchId?: string; supplierId?: string; from: string; to: string }): Promise<import('@/types').SupplierReturnList> {
+    return get(`/supplier-returns${qs({ branchId: filters.branchId, supplierId: filters.supplierId, from: filters.from, to: filters.to })}`);
+  }
+  getSupplierReturn(id: string): Promise<import('@/types').SupplierReturn> { return get(`/supplier-returns/${encodeURIComponent(id)}`); }
+  getSupplierReturnable(purchaseInvoiceId: string): Promise<import('@/types').SupplierReturnable> {
+    return get(`/supplier-returns/returnable${qs({ purchaseInvoiceId })}`);
+  }
+  createSupplierReturn(input: import('@/types').SupplierReturnInput): Promise<import('@/types').SupplierReturn> { return post('/supplier-returns', input); }
+  voidSupplierReturn(id: string): Promise<import('@/types').SupplierReturn> { return post(`/supplier-returns/${encodeURIComponent(id)}/void`, {}); }
   getStockHistory(filters: { branchId: string; variantId: string; from: string; to: string }): Promise<import('@/types').StockHistory> {
     return get(`/stock/history${qs({ branchId: filters.branchId, variantId: filters.variantId, from: filters.from, to: filters.to })}`);
   }

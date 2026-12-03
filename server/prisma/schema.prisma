@@ -47,6 +47,7 @@ model Branch {
   promotionBranches PromotionBranch[]
   warrantyClaims    WarrantyClaim[]
   stockLosses       StockLoss[]
+  supplierReturns   SupplierReturn[]
 
   @@index([priceListId])
   @@map("branches")
@@ -161,6 +162,7 @@ model Variant {
   quoteLines    QuoteLine[]
   promotionItems PromotionItem[]
   stockLosses   StockLoss[]
+  supplierReturnLines SupplierReturnLine[]
 
   @@index([variantGroupId])
   @@map("variants")
@@ -594,6 +596,7 @@ model Supplier {
   businessLine String?
 
   purchaseInvoices PurchaseInvoice[]
+  returns          SupplierReturn[]
 
   @@map("suppliers")
 }
@@ -631,6 +634,7 @@ model PurchaseInvoice {
   lines    PurchaseLine[]
   payments SupplierPayment[]
   stockLots StockLot[]
+  returns  SupplierReturn[]
 
   @@index([branchId, createdAt])
   @@map("purchase_invoices")
@@ -1107,4 +1111,65 @@ model StockLoss {
 
   @@index([branchId, createdAt])
   @@map("stock_losses")
+}
+
+enum SupplierReturnReason {
+  DEFECTIVE
+  EXPIRED
+  WRONG_ITEM
+  OVERSTOCK
+  OTHER
+}
+
+/// Devolución de mercadería a un proveedor: sale del stock y su valor (con IVA) se descuenta de
+/// la factura de origen si tiene saldo; lo que no alcanza queda a favor con el proveedor.
+model SupplierReturn {
+  id                String               @id @default(cuid())
+  number            Int                  @unique @default(autoincrement())
+  branchId          String
+  supplierId        String
+  /// Factura de la que viene la mercadería (opcional).
+  purchaseInvoiceId String?
+  reason            SupplierReturnReason
+  /// N° de la nota de crédito del proveedor, si ya llegó.
+  creditNoteNumber  String?
+  notes             String?
+  subtotal          Decimal              @db.Decimal(12, 2)
+  tax               Decimal              @db.Decimal(12, 2)
+  total             Decimal              @db.Decimal(12, 2)
+  /// Lo descontado de la factura (pago `paymentId`); total − appliedAmount queda a favor.
+  appliedAmount     Decimal              @default(0) @db.Decimal(12, 2)
+  paymentId         String?
+  movementId        String
+  createdAt         DateTime             @default(now())
+  createdBy         String
+  voidedAt          DateTime?
+  voidedBy          String?
+
+  branch          Branch               @relation(fields: [branchId], references: [id])
+  supplier        Supplier             @relation(fields: [supplierId], references: [id])
+  purchaseInvoice PurchaseInvoice?     @relation(fields: [purchaseInvoiceId], references: [id])
+  lines           SupplierReturnLine[]
+
+  @@index([branchId, createdAt])
+  @@index([supplierId])
+  @@index([purchaseInvoiceId])
+  @@map("supplier_returns")
+}
+
+model SupplierReturnLine {
+  id        String  @id @default(cuid())
+  returnId  String
+  variantId String
+  quantity  Decimal @db.Decimal(12, 3)
+  /// Costo neto por unidad que acredita el proveedor.
+  unitCost  Decimal @db.Decimal(12, 2)
+  subtotal  Decimal @db.Decimal(12, 2)
+
+  supplierReturn SupplierReturn @relation(fields: [returnId], references: [id], onDelete: Cascade)
+  variant        Variant        @relation(fields: [variantId], references: [id])
+
+  @@index([returnId])
+  @@index([variantId])
+  @@map("supplier_return_lines")
 }

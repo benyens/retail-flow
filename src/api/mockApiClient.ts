@@ -1472,6 +1472,14 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
   async writeOffStockLot(_id: string, _input: { quantity: number; notes?: string }): Promise<{ id: string; quantity: number; stock: number; closed: boolean }> { throw new Error('No disponible en el modo de prueba'); }
   async updateStockLot(_id: string, _patch: { quantity?: number; expiryDate?: string; notes?: string | null }): Promise<{ id: string; quantity: number; expiryDate: string; closed: boolean }> { throw new Error('No disponible en el modo de prueba'); }
   async closeStockLot(_id: string): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
+  async getSupplierReturns(filters: { branchId?: string; supplierId?: string; from: string; to: string }): Promise<import('@/types').SupplierReturnList> {
+    await delay(100);
+    return { from: filters.from, to: filters.to, totals: { count: 0, subtotal: 0, tax: 0, total: 0, applied: 0, creditBalance: 0 }, items: [] };
+  }
+  async getSupplierReturn(_id: string): Promise<import('@/types').SupplierReturn> { throw new Error('No disponible en el modo de prueba'); }
+  async getSupplierReturnable(_purchaseInvoiceId: string): Promise<import('@/types').SupplierReturnable> { throw new Error('No disponible en el modo de prueba'); }
+  async createSupplierReturn(_input: import('@/types').SupplierReturnInput): Promise<import('@/types').SupplierReturn> { throw new Error('No disponible en el modo de prueba'); }
+  async voidSupplierReturn(_id: string): Promise<import('@/types').SupplierReturn> { throw new Error('No disponible en el modo de prueba'); }
   async getStockHistory(filters: { branchId: string; variantId: string; from: string; to: string }): Promise<import('@/types').StockHistory> {
     await delay(100);
     const v = getAllVariantsWithProducts().find((x) => x.id === filters.variantId);

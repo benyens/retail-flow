@@ -536,7 +536,7 @@ try {
   {
     type Sheet = { name: string; columns: { header: string; kind: string }[]; rows: (string | number | null)[][] };
     const bk = await req(admin.token, 'GET', `/backup?from=${chileToday}&to=${chileToday}`) as { branches: string[]; sheets: Sheet[] };
-    assert.deepEqual(bk.sheets.map((x) => x.name), ['Productos', 'Precios mayoristas', 'Stock', 'Clientes', 'Proveedores', 'Ventas', 'Detalle ventas', 'Compras', 'Gastos', 'Movimientos de caja', 'Cierres de caja', 'Fiado', 'Mermas']); checks++;
+    assert.deepEqual(bk.sheets.map((x) => x.name), ['Productos', 'Precios mayoristas', 'Stock', 'Clientes', 'Proveedores', 'Ventas', 'Detalle ventas', 'Compras', 'Gastos', 'Movimientos de caja', 'Cierres de caja', 'Fiado', 'Mermas', 'Devoluciones a proveedor']); checks++;
     assert.deepEqual([...bk.branches].sort(), [`${run}-A`, `${run}-B`]); checks++;
     assert.equal(bk.sheets.every((x) => x.rows.every((r) => r.length === x.columns.length)), true); checks++;
     const sheetOf = (b: { sheets: Sheet[] }, name: string) => {
@@ -989,6 +989,70 @@ try {
     assert.match(hA.entries[0]!.label, /recibido desde/); checks++;
   }
 
+  // ---------------- Devoluciones a proveedor ----------------
+  {
+    await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: B.id, dryRun: false, rows: [
+      { row: 2, sku: `${run}-R1`, name: `${run} Audífonos`, price: 9990, cost: 1000, stock: 0 },
+      { row: 3, sku: `${run}-R2`, name: `${run} Cargador`, price: 4990, cost: 2000, stock: 0 },
+      { row: 4, sku: `${run}-R3`, name: `${run} Cable`, price: 1990, cost: 500, stock: 4 },
+    ] });
+    const rv = new Map((await app.prisma.variant.findMany({ where: { sku: { in: [`${run}-R1`, `${run}-R2`, `${run}-R3`] } } })).map((v) => [v.sku.slice(-2), v]));
+    const stockR = async (key: string, branch = B.id) => Number((await app.prisma.stock.findUnique({ where: { branchId_variantId: { branchId: branch, variantId: rv.get(key)!.id } } }))?.quantity ?? 0);
+    const month = chileToday.slice(0, 7);
+    const vatBefore = await req(admin.token, 'GET', `/reports/vat?month=${month}`) as { credit: number };
+    const inv = await req(mgrB.token, 'POST', '/purchases', { branchId: B.id, supplierId: supplier.id, invoiceNumber: `${run}-DEV`, invoiceDate: chileToday,
+      lines: [{ variantId: rv.get('R1')!.id, quantity: 10, unitCost: 1000 }, { variantId: rv.get('R2')!.id, quantity: 5, unitCost: 2000 }], payment: { paid: false } }, 201);
+    assert.deepEqual([inv.total, inv.pending], [23800, 23800]); checks++;
+    const returnable = await req(mgrB.token, 'GET', `/supplier-returns/returnable?purchaseInvoiceId=${inv.id}`) as { pending: number; lines: { variantId: string; bought: number; returnable: number; unitCost: number }[] };
+    assert.deepEqual([returnable.pending, returnable.lines.map((l) => [l.bought, l.returnable, l.unitCost])], [23800, [[10, 10, 1000], [5, 5, 2000]]]); checks++;
+    type Ret = { id: string; number: number; total: number; tax: number; appliedAmount: number; creditBalance: number; invoiceNumber?: string; voidedAt?: string; lines: { quantity: number }[] };
+    const r1 = await req(mgrB.token, 'POST', '/supplier-returns', { branchId: B.id, supplierId: supplier.id, purchaseInvoiceId: inv.id, reason: 'DEFECTIVE', creditNoteNumber: 'NC-55',
+      lines: [{ variantId: rv.get('R1')!.id, quantity: 3, unitCost: 1000 }] }, 201) as Ret;
+    assert.deepEqual([r1.total, r1.tax, r1.appliedAmount, r1.creditBalance, r1.invoiceNumber, await stockR('R1')], [3570, 570, 3570, 0, `${run}-DEV`, 7]); checks++;
+    const payments = await req(mgrB.token, 'GET', `/purchases/${inv.id}/payments`) as { amount: number; notes?: string }[];
+    assert.ok(payments.some((p) => p.amount === 3570 && /Devolución N° \d+ \(nota de crédito NC-55\)/.test(p.notes ?? ''))); checks++;
+    // No se devuelve más de lo comprado, ni lo que no viene en la factura, ni con otro proveedor.
+    const over = await req(mgrB.token, 'POST', '/supplier-returns', { branchId: B.id, supplierId: supplier.id, purchaseInvoiceId: inv.id, reason: 'DEFECTIVE',
+      lines: [{ variantId: rv.get('R1')!.id, quantity: 8, unitCost: 1000 }] }, 409);
+    assert.match(over.message, /se compraron 10 .* ya se devolvieron 3/); checks++;
+    await req(mgrB.token, 'POST', '/supplier-returns', { branchId: B.id, supplierId: supplier.id, purchaseInvoiceId: inv.id, reason: 'OTHER', lines: [{ variantId: rv.get('R3')!.id, quantity: 1, unitCost: 500 }] }, 409);
+    const other = await req(admin.token, 'POST', '/suppliers', { name: `${run} Otro proveedor`, rut: `${run}-OP` }, 201);
+    await req(mgrB.token, 'POST', '/supplier-returns', { branchId: B.id, supplierId: other.id, purchaseInvoiceId: inv.id, reason: 'OTHER', lines: [{ variantId: rv.get('R1')!.id, quantity: 1, unitCost: 1000 }] }, 409);
+    await req(mgrB.token, 'POST', '/supplier-returns', { branchId: B.id, supplierId: supplier.id, reason: 'OTHER', lines: [{ variantId: rv.get('R3')!.id, quantity: 100, unitCost: 500 }] }, 409);
+    await req(mgrB.token, 'POST', '/supplier-returns', { branchId: B.id, supplierId: supplier.id, reason: 'OTHER', lines: [{ variantId: rv.get('R3')!.id, quantity: 1, unitCost: 500 }, { variantId: rv.get('R3')!.id, quantity: 1, unitCost: 500 }] }, 409);
+    await req(mgrB.token, 'POST', '/supplier-returns', { branchId: B.id, supplierId: supplier.id, reason: 'LOST', lines: [{ variantId: rv.get('R3')!.id, quantity: 1, unitCost: 500 }] }, 422);
+    // Sin factura: el valor queda a favor con el proveedor.
+    const r2 = await req(mgrB.token, 'POST', '/supplier-returns', { branchId: B.id, supplierId: supplier.id, reason: 'WRONG_ITEM', notes: 'Llegó el modelo equivocado',
+      lines: [{ variantId: rv.get('R2')!.id, quantity: 1, unitCost: 2000 }] }, 201) as Ret;
+    assert.deepEqual([r2.total, r2.appliedAmount, r2.creditBalance, await stockR('R2')], [2380, 0, 2380, 4]); checks++;
+    const list = await req(mgrB.token, 'GET', `/supplier-returns?branchId=${B.id}&from=${chileToday}&to=${chileToday}`) as { totals: { count: number; total: number; applied: number; creditBalance: number }; items: Ret[] };
+    assert.deepEqual(list.totals, { count: 2, subtotal: 5000, tax: 950, total: 5950, applied: 3570, creditBalance: 2380 }); checks++;
+    const vatAfter = await req(admin.token, 'GET', `/reports/vat?month=${month}`) as { credit: number; supplierReturns: { count: number; tax: number } };
+    assert.equal(vatAfter.credit, vatBefore.credit + 3800 - 950); checks++;                                          // +IVA de la factura − IVA devuelto
+    assert.ok(vatAfter.supplierReturns.count >= 2 && vatAfter.supplierReturns.tax >= 950); checks++;
+    const hR = await req(mgrB.token, 'GET', `/stock/history?branchId=${B.id}&variantId=${rv.get('R1')!.id}&from=${chileToday}&to=${chileToday}`) as { entries: { label: string; link?: string; quantity: number }[] };
+    assert.deepEqual([hR.entries[0]!.label, hR.entries[0]!.link, hR.entries[0]!.quantity], [`Devolución N° ${r1.number} a ${run} Distribuidora`, '/admin/devoluciones-proveedor', -3]); checks++;
+    // Permisos.
+    await req(cashier.token, 'GET', `/supplier-returns?from=${chileToday}&to=${chileToday}`, undefined, 403);
+    await req(mgrA.token, 'GET', `/supplier-returns/${r1.id}`, undefined, 403);
+    await req(mgrA.token, 'POST', `/supplier-returns/${r1.id}/void`, undefined, 403);
+    await req(mgrA.token, 'GET', `/supplier-returns/returnable?purchaseInvoiceId=${inv.id}`, undefined, 403);
+    await req(mgrB.token, 'POST', '/supplier-returns', { branchId: A.id, supplierId: supplier.id, reason: 'OTHER', lines: [{ variantId: rv.get('R3')!.id, quantity: 1, unitCost: 500 }] }, 403);
+    // Anular devuelve el stock y el descuento de la factura; dos veces no.
+    const voided = await req(mgrB.token, 'POST', `/supplier-returns/${r1.id}/void`) as Ret;
+    assert.ok(voided.voidedAt); checks++;
+    assert.deepEqual([await stockR('R1'), Number((await app.prisma.purchaseInvoice.findUniqueOrThrow({ where: { id: inv.id } })).paidAmount),
+      (await req(mgrB.token, 'GET', `/purchases/${inv.id}/payments`) as unknown[]).length], [10, 0, 0]); checks++;
+    await req(mgrB.token, 'POST', `/supplier-returns/${r1.id}/void`, undefined, 409);
+    const vatVoid = await req(admin.token, 'GET', `/reports/vat?month=${month}`) as { credit: number };
+    assert.equal(vatVoid.credit, vatAfter.credit + 570); checks++;
+    // Tras anular se puede volver a devolver lo comprado.
+    const again = await req(mgrB.token, 'GET', `/supplier-returns/returnable?purchaseInvoiceId=${inv.id}`) as typeof returnable;
+    assert.deepEqual(again.lines.map((l) => l.returnable), [10, 5]); checks++;
+    await req(admin.token, 'DELETE', `/variants/${rv.get('R2')!.id}`, undefined, 409);
+    assert.equal(await app.prisma.auditLog.count({ where: { action: { in: ['CREATE_SUPPLIER_RETURN', 'VOID_SUPPLIER_RETURN'] }, userId: mgrB.user.id } }), 3); checks++;
+  }
+
   // ---------------- Ediciones parciales (zod 4) ----------------
   // zod 4 aplica los valores por defecto dentro de .partial(): editar un campo no debe reactivar nada.
   {
@@ -1006,7 +1070,7 @@ try {
     assert.deepEqual([catEdited.isActive, catEdited.description], [false, 'Temporada']); checks++;
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas, historial de stock).`);
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas, historial de stock, devoluciones a proveedor).`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });
