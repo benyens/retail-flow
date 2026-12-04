@@ -1,6 +1,7 @@
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 import { SupplierReturnError, SupplierReturnService } from "./supplier-return.service.js";
+import { SupplierCreditService } from "./supplier-credit.service.js";
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha inválida (AAAA-MM-DD)");
 const listQuery = z.object({ branchId: z.string().min(1).optional(), supplierId: z.string().min(1).optional(), from: day, to: day })
@@ -20,9 +21,16 @@ const createSchema = z.object({
   })).min(1, "Agrega al menos un producto").max(200),
 });
 
-/** Devoluciones a proveedor: solo ADMIN/MANAGER, en sus locales (AccessService revisa branchId y la factura). */
+const creditQuery = z.object({ branchId: z.string().min(1).optional(), supplierId: z.string().min(1).optional() });
+const creditPaySchema = z.object({ amount: z.number().positive("El monto tiene que ser mayor que cero").max(10_000_000_000).optional() });
+
+/**
+ * Devoluciones a proveedor y saldo a favor: solo ADMIN/MANAGER, en sus locales (AccessService
+ * revisa branchId, la devolución y la factura; `/purchases/:id/credit-payments` por el local de la factura).
+ */
 export async function supplierReturnRoutes(fastify: FastifyInstance) {
   const service = new SupplierReturnService(fastify.prisma);
+  const credits = new SupplierCreditService(fastify.prisma);
   const managers = [fastify.authenticate, fastify.authorize(["ADMIN", "MANAGER"])];
   const fail = (err: unknown, reply: import("fastify").FastifyReply) => {
     if (err instanceof SupplierReturnError) return reply.status(err.statusCode).send({ error: err.statusCode === 404 ? "NOT_FOUND" : "CONFLICT", message: err.message });
@@ -60,7 +68,23 @@ export async function supplierReturnRoutes(fastify: FastifyInstance) {
 
   fastify.post("/api/v1/supplier-returns/:id/void", { preHandler: managers }, async (request, reply) => {
     try {
-      return await service.void((request.params as { id: string }).id, request.user.sub);
+      return await service.void((request.params as { id: string }).id, request.user.sub, request.user.branchIds);
+    } catch (err) { return fail(err, reply); }
+  });
+
+  fastify.get("/api/v1/supplier-credits", { preHandler: managers }, async (request, reply) => {
+    const parsed = creditQuery.safeParse(request.query);
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message });
+    const { branchId, supplierId } = parsed.data;
+    return credits.list(branchId ? [branchId] : request.user.branchIds, supplierId);
+  });
+
+  fastify.post("/api/v1/purchases/:id/credit-payments", { preHandler: managers }, async (request, reply) => {
+    const parsed = creditPaySchema.safeParse(request.body ?? {});
+    if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", message: parsed.error.issues[0]?.message });
+    try {
+      const result = await credits.pay((request.params as { id: string }).id, parsed.data.amount, { id: request.user.sub, branchIds: request.user.branchIds });
+      return reply.status(201).send(result);
     } catch (err) { return fail(err, reply); }
   });
 }

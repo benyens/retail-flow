@@ -1420,6 +1420,8 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
   async getSupplierPayments(_id: string): Promise<import('@/types').SupplierPayment[]> { await delay(100); return []; }
   async paySupplier(_id: string, _input: { amount: number }): Promise<{ id: string; paidAmount: number; pending: number }> { throw new Error('No disponible en el modo de prueba'); }
   async setPurchaseDueDate(id: string, dueDate: string | null) { await delay(100); return { id, dueDate: dueDate ?? undefined }; }
+  async getSupplierCredits(_filters?: { branchId?: string; supplierId?: string }): Promise<import('@/types').SupplierCredit[]> { await delay(100); return []; }
+  async paySupplierWithCredit(_purchaseInvoiceId: string, _amount?: number): Promise<import('@/types').SupplierCreditPaymentResult> { throw new Error('No disponible en el modo de prueba'); }
   async getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns> {
     await delay(80);
     return { from: filters.from, to: filters.to, totals: { tickets: 0, sales: 0, average: 0 }, heatmap: [],
@@ -1474,7 +1476,7 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
   async closeStockLot(_id: string): Promise<{ id: string }> { throw new Error('No disponible en el modo de prueba'); }
   async getSupplierReturns(filters: { branchId?: string; supplierId?: string; from: string; to: string }): Promise<import('@/types').SupplierReturnList> {
     await delay(100);
-    return { from: filters.from, to: filters.to, totals: { count: 0, subtotal: 0, tax: 0, total: 0, applied: 0, creditBalance: 0 }, items: [] };
+    return { from: filters.from, to: filters.to, totals: { count: 0, subtotal: 0, tax: 0, total: 0, applied: 0, creditUsed: 0, creditBalance: 0 }, items: [] };
   }
   async getSupplierReturn(_id: string): Promise<import('@/types').SupplierReturn> { throw new Error('No disponible en el modo de prueba'); }
   async getSupplierReturnable(_purchaseInvoiceId: string): Promise<import('@/types').SupplierReturnable> { throw new Error('No disponible en el modo de prueba'); }

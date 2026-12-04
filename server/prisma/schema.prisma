@@ -801,12 +801,16 @@ model SupplierPayment {
   notes             String?
   /// Caja de la que salió el efectivo, si salió de una.
   cashSessionId     String?
+  /// Pagado con el saldo a favor de esta devolución (ver SupplierReturn.creditUsed).
+  creditReturnId    String?
   createdAt         DateTime      @default(now())
   createdBy         String
 
   purchaseInvoice PurchaseInvoice @relation(fields: [purchaseInvoiceId], references: [id], onDelete: Cascade)
+  creditReturn    SupplierReturn? @relation("SupplierCreditPayments", fields: [creditReturnId], references: [id], onDelete: Restrict)
 
   @@index([purchaseInvoiceId])
+  @@index([creditReturnId])
   @@map("supplier_payments")
 }
 
@@ -1140,6 +1144,10 @@ model SupplierReturn {
   /// Lo descontado de la factura (pago `paymentId`); total − appliedAmount queda a favor.
   appliedAmount     Decimal              @default(0) @db.Decimal(12, 2)
   paymentId         String?
+  /// Lo que ya se usó del saldo a favor para pagar otras facturas del proveedor (pagos con
+  /// `creditReturnId`). A favor = total − appliedAmount − creditUsed; un CHECK en la base
+  /// impide que pase del total.
+  creditUsed        Decimal              @default(0) @db.Decimal(12, 2)
   movementId        String
   createdAt         DateTime             @default(now())
   createdBy         String
@@ -1150,6 +1158,7 @@ model SupplierReturn {
   supplier        Supplier             @relation(fields: [supplierId], references: [id])
   purchaseInvoice PurchaseInvoice?     @relation(fields: [purchaseInvoiceId], references: [id])
   lines           SupplierReturnLine[]
+  creditPayments  SupplierPayment[]    @relation("SupplierCreditPayments")
 
   @@index([branchId, createdAt])
   @@index([supplierId])

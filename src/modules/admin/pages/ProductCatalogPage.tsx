@@ -4,6 +4,7 @@ import { Link } from "react-router-dom";
 import { apiClient } from "@/api";
 import {
   Product,
+  ProductCategory,
   Variant,
   VariantGroup,
   VariantWithProduct,
@@ -58,6 +59,13 @@ import {
 import { useDebounce } from "@/hooks/use-debounce";
 import { toast } from "sonner";
 import { formatCurrency } from "@/utils/format";
+import { buildGroupOptions } from "@/utils/variantGroups";
+import { VariantGroupPicker } from "@/components/VariantGroupPicker";
+
+/** Productos que se dibujan por tanda en la lista (ver `shown`). */
+const LIST_BATCH = 150;
+/** Opción "Sin categoría" del selector (Radix no acepta un valor vacío). */
+const NO_CATEGORY = "__none__";
 
 // Helpers locales
 type ProductFormState = {
@@ -86,15 +94,16 @@ type VariantFormState = {
   cost: string; // costo unitario (última compra)
 };
 
+const byId = <T extends { id: string }>(items: T[]) =>
+  new Map(items.map((x) => [x.id, x]));
+
 function buildVariantWithProduct(
   v: Variant,
-  products: Product[],
-  groups: VariantGroup[]
+  products: Map<string, Product>,
+  groups: Map<string, VariantGroup>
 ): VariantWithProduct | null {
-  const product = products.find((p) => p.id === v.productId);
-  const variantGroup = groups.find(
-    (g) => g.id === v.variantGroupId
-  );
+  const product = products.get(v.productId);
+  const variantGroup = groups.get(v.variantGroupId);
   if (!product || !variantGroup) return null;
   return { ...v, product, variantGroup } as VariantWithProduct;
 }
@@ -106,8 +115,8 @@ export default function ProductCatalogPage() {
     []
   );
 
-  // Categorías
-  const [categories, setCategories] = useState<string[]>([]);
+  // Categorías: el producto guarda el id de la categoría (`category`), no su nombre.
+  const [categories, setCategories] = useState<ProductCategory[]>([]);
   const [isCategoryDialogOpen, setIsCategoryDialogOpen] =
     useState(false);
   const [newCategoryName, setNewCategoryName] = useState("");
@@ -160,34 +169,30 @@ export default function ProductCatalogPage() {
     const load = async () => {
       try {
         setIsLoading(true);
-        const [prods, groups, allVariants] = await Promise.all([
+        const [prods, groups, allVariants, cats] = await Promise.all([
           apiClient.getProducts(),
           apiClient.getVariantGroups(),
           apiClient.getVariants(),
+          apiClient.getProductCategories(),
         ]);
 
         setProducts(prods);
         setVariantGroups(groups);
 
+        // Con mapas: buscar con find por cada variante era productos × variantes.
+        const productById = byId(prods);
+        const groupById = byId(groups);
         const variantsWith = allVariants
-          .map((v) => buildVariantWithProduct(v, prods, groups))
+          .map((v) => buildVariantWithProduct(v, productById, groupById))
           .filter(
             (v): v is VariantWithProduct => !!v
           );
 
         setVariants(variantsWith);
 
-        // Derivar categorías únicas desde los productos
-        const uniqueCats = Array.from(
-          new Set(
-            prods
-              .map((p) => p.category?.trim())
-              .filter(
-                (c): c is string => !!c
-              )
-          )
-        ).sort((a, b) => a.localeCompare(b));
-        setCategories(uniqueCats);
+        setCategories(
+          [...cats].sort((a, b) => a.name.localeCompare(b.name, "es"))
+        );
 
         // Seleccionar el primero por defecto
         if (prods.length > 0) {
@@ -211,15 +216,27 @@ export default function ProductCatalogPage() {
     [products, selectedProductId]
   );
 
+  const categoryNameById = useMemo(
+    () => new Map(categories.map((c) => [c.id, c.name])),
+    [categories]
+  );
+  // En modo de prueba (mock) el producto trae el nombre y no el id: se muestra tal cual.
+  const categoryName = (p: Product) =>
+    p.category ? categoryNameById.get(p.category) ?? p.category : "";
+
   const filteredProducts = useMemo(() => {
     const q = debouncedSearch.toLowerCase();
     if (!q) return products;
-    return products.filter(
-      (p) =>
-        p.name.toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q)
-    );
-  }, [products, debouncedSearch]);
+    return products.filter((p) => {
+      const cat = p.category ? categoryNameById.get(p.category) ?? p.category : "";
+      return p.name.toLowerCase().includes(q) || cat.toLowerCase().includes(q);
+    });
+  }, [products, debouncedSearch, categoryNameById]);
+  // La lista se dibuja por tandas: con más de mil productos, dibujarlos todos trababa los PCs
+  // de las cajas. Buscar encuentra en todo el catálogo; "Mostrar más" agrega otra tanda.
+  const [shown, setShown] = useState(LIST_BATCH);
+  useEffect(() => setShown(LIST_BATCH), [debouncedSearch]);
+  const visibleProducts = useMemo(() => filteredProducts.slice(0, shown), [filteredProducts, shown]);
 
   const productVariants = useMemo(
     () =>
@@ -229,24 +246,33 @@ export default function ProductCatalogPage() {
     [variants, selectedProductId]
   );
 
+  // Grupos mayoristas con nombre legible ("Única" → el nombre de su producto).
+  const groupOptions = useMemo(
+    () => buildGroupOptions(variantGroups, variants),
+    [variantGroups, variants]
+  );
+  const groupLabelById = useMemo(
+    () => new Map(groupOptions.map((o) => [o.id, o.label])),
+    [groupOptions]
+  );
+  const productGroupIds = useMemo(
+    () => [...new Set(productVariants.map((v) => v.variantGroupId))],
+    [productVariants]
+  );
+
   // ================== Handlers de producto ==================
 
-  // Helper: actualiza variantGroups y elimina duplicados (por nombre)
+  // Helper: actualiza variantGroups sin repetir grupos. Por id y no por nombre: cada producto de
+  // una sola variante tiene su propio grupo "Única", y juntarlos por nombre dejaba uno solo.
   const updateVariantGroups = (
     updater: (prev: VariantGroup[]) => VariantGroup[]
   ) => {
     setVariantGroups((prev) => {
-      const next = updater(prev);
-
-      const byName = new Map<string, VariantGroup>();
-      for (const g of next) {
-        const key = g.name.trim().toLowerCase();
-        if (!byName.has(key)) {
-          byName.set(key, g);
-        }
+      const byId = new Map<string, VariantGroup>();
+      for (const g of updater(prev)) {
+        if (!byId.has(g.id)) byId.set(g.id, g);
       }
-
-      return Array.from(byName.values());
+      return Array.from(byId.values());
     });
   };
 
@@ -330,16 +356,6 @@ export default function ProductCatalogPage() {
         setProducts((prev) => [...prev, saved]);
       }
 
-      // Actualizar categorías derivadas
-      setCategories((prev) => {
-        const cat = payload.category.trim();
-        if (!cat) return prev;
-        if (prev.includes(cat)) return prev;
-        return [...prev, cat].sort((a, b) =>
-          a.localeCompare(b)
-        );
-      });
-
       // Si es nuevo y NO tiene variantes, creamos una variante automática
       if (isNew && !productForm.hasVariants) {
         // Asegurar un grupo de variantes
@@ -379,8 +395,8 @@ export default function ProductCatalogPage() {
         );
         const vw = buildVariantWithProduct(
           created,
-          [saved, ...products],
-          [...variantGroups, group]
+          byId([...products, saved]),
+          byId([...variantGroups, group])
         );
         if (vw) {
           setVariants((prev) =>
@@ -428,25 +444,32 @@ export default function ProductCatalogPage() {
 
   // ================== Categorías ==================
 
-  const handleCreateCategory = () => {
+  const handleCreateCategory = async () => {
     const name = newCategoryName.trim();
     if (!name) return;
 
-    setIsSavingCategory(true);
-    try {
-      setCategories((prev) => {
-        if (prev.includes(name)) return prev;
-        return [...prev, name].sort((a, b) =>
-          a.localeCompare(b)
-        );
-      });
-
-      setProductForm((prev) => ({
-        ...prev,
-        category: name,
-      }));
+    const pick = (category: ProductCategory) => {
+      setProductForm((prev) => ({ ...prev, category: category.id }));
       setNewCategoryName("");
       setIsCategoryDialogOpen(false);
+    };
+    // Si ya existe (aunque esté en pausa), se usa esa: el nombre es único.
+    const existing = categories.find(
+      (c) => c.name.trim().toLowerCase() === name.toLowerCase()
+    );
+    if (existing) return pick(existing);
+
+    setIsSavingCategory(true);
+    try {
+      const created = await apiClient.createProductCategory({ name, isActive: true });
+      setCategories((prev) =>
+        [...prev, created].sort((a, b) => a.name.localeCompare(b.name, "es"))
+      );
+      pick(created);
+      toast.success(`Categoría "${created.name}" creada. Guarda el producto para asignarla.`);
+    } catch (e) {
+      console.error(e);
+      toast.error(e instanceof Error && e.message ? e.message : "No se pudo crear la categoría");
     } finally {
       setIsSavingCategory(false);
     }
@@ -606,8 +629,8 @@ export default function ProductCatalogPage() {
 
       const vw = buildVariantWithProduct(
         saved,
-        products,
-        variantGroups
+        byId(products),
+        byId(variantGroups)
       );
       if (vw) {
         setVariants((prev) => {
@@ -693,13 +716,14 @@ export default function ProductCatalogPage() {
             </div>
             <CardDescription className="text-xs">
               {isLoading
-                ? "Cargando..."
-                : `${products.length} producto(s)`}
+                ? "Cargando…"
+                : `${products.length.toLocaleString("es-CL")} ${products.length === 1 ? "producto" : "productos"}`}
             </CardDescription>
           </CardHeader>
-          <CardContent className="flex-1 flex flex-col gap-3">
+          <CardContent className="flex-1 min-h-0 flex flex-col gap-3">
             <Input
-              placeholder="Nombre, categoría..."
+              placeholder="Nombre, categoría…"
+              aria-label="Buscar producto por nombre o categoría"
               value={search}
               onChange={(e) =>
                 setSearch(e.target.value)
@@ -707,8 +731,8 @@ export default function ProductCatalogPage() {
               className="h-9 text-sm"
             />
 
-            <div className="flex-1 overflow-auto space-y-1">
-              {filteredProducts.map((p) => {
+            <div className="flex-1 min-h-0 overflow-auto space-y-1">
+              {visibleProducts.map((p) => {
                 const isActive =
                   p.id === selectedProductId;
                 // La fila tiene dos acciones separadas (elegir y eliminar): nunca un
@@ -733,7 +757,7 @@ export default function ProductCatalogPage() {
                         {p.name}
                       </span>
                       <span className="block text-xs text-muted-foreground">
-                        {p.category || "Sin categoría"}
+                        {categoryName(p) || "Sin categoría"}
                       </span>
                     </button>
                     <Button
@@ -748,6 +772,17 @@ export default function ProductCatalogPage() {
                   </div>
                 );
               })}
+
+              {filteredProducts.length > shown && (
+                <div className="pt-2 space-y-2 text-center">
+                  <p className="text-xs text-muted-foreground">
+                    Mostrando {shown.toLocaleString("es-CL")} de {filteredProducts.length.toLocaleString("es-CL")}. Busca por nombre para ir directo a uno.
+                  </p>
+                  <Button variant="outline" size="sm" onClick={() => setShown((n) => n + LIST_BATCH)}>
+                    Mostrar {Math.min(LIST_BATCH, filteredProducts.length - shown).toLocaleString("es-CL")} más
+                  </Button>
+                </div>
+              )}
 
               {!isLoading &&
                 filteredProducts.length === 0 && (
@@ -806,7 +841,7 @@ export default function ProductCatalogPage() {
                       onValueChange={(value) =>
                         setProductForm((prev) => ({
                           ...prev,
-                          category: value,
+                          category: value === NO_CATEGORY ? "" : value,
                         }))
                       }
                     >
@@ -814,11 +849,14 @@ export default function ProductCatalogPage() {
                         <SelectValue placeholder="Seleccionar categoría" />
                       </SelectTrigger>
                       <SelectContent>
-                        {categories.map((c) => (
-                          <SelectItem key={c} value={c}>
-                            {c}
-                          </SelectItem>
-                        ))}
+                        <SelectItem value={NO_CATEGORY}>Sin categoría</SelectItem>
+                        {categories
+                          .filter((c) => c.isActive || c.id === productForm.category)
+                          .map((c) => (
+                            <SelectItem key={c.id} value={c.id}>
+                              {c.isActive ? c.name : `${c.name} (en pausa)`}
+                            </SelectItem>
+                          ))}
                       </SelectContent>
                     </Select>
 
@@ -1054,7 +1092,7 @@ export default function ProductCatalogPage() {
                               {v.name}
                             </TableCell>
                             <TableCell className="text-xs">
-                              {v.variantGroup.name}
+                              {groupLabelById.get(v.variantGroupId) ?? v.variantGroup.name}
                             </TableCell>
                             <TableCell className="text-xs font-mono">
                               {v.barcode || "-"}
@@ -1145,12 +1183,13 @@ export default function ProductCatalogPage() {
                     )}
                   </div>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                  <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
                     <div className="space-y-1">
-                      <label className="text-xs">
+                      <label htmlFor="pv-sku" className="text-xs">
                         SKU
                       </label>
                       <Input
+                        id="pv-sku"
                         className="h-8 text-xs font-mono"
                         value={variantForm.sku}
                         onChange={(e) =>
@@ -1163,10 +1202,11 @@ export default function ProductCatalogPage() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs">
+                      <label htmlFor="pv-name" className="text-xs">
                         Nombre variante
                       </label>
                       <Input
+                        id="pv-name"
                         className="h-8 text-xs"
                         value={variantForm.name}
                         onChange={(e) =>
@@ -1179,10 +1219,11 @@ export default function ProductCatalogPage() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs">
+                      <label htmlFor="pv-barcode" className="text-xs">
                         Código de barras (EAN)
                       </label>
                       <Input
+                        id="pv-barcode"
                         className="h-8 text-xs font-mono"
                         value={variantForm.barcode}
                         onChange={(e) =>
@@ -1194,40 +1235,46 @@ export default function ProductCatalogPage() {
                         placeholder="Opcional"
                       />
                     </div>
+                    <div className="space-y-1">
+                      <label htmlFor="pv-attrs" className="text-xs">
+                        Atributos
+                      </label>
+                      <Input
+                        id="pv-attrs"
+                        className="h-8 text-xs"
+                        value={variantForm.attributes}
+                        onChange={(e) =>
+                          setVariantForm((prev) => ({
+                            ...prev,
+                            attributes: e.target.value,
+                          }))
+                        }
+                        placeholder="aroma=Sport, tamaño=150ml"
+                      />
+                    </div>
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-4 gap-2">
-                    <div className="space-y-1">
+                    <div className="space-y-1 md:col-span-2">
                       <label id="pc-group-label" className="text-xs flex items-center gap-1">
                         <Layers className="w-3 h-3" aria-hidden="true" />
                         Producto base mayorista (grupo)
                       </label>
                       <div className="flex items-end gap-2">
-                        <Select
-                          value={
-                            variantForm.variantGroupId
-                          }
-                          onValueChange={(value) =>
-                            setVariantForm((prev) => ({
-                              ...prev,
-                              variantGroupId: value,
-                            }))
-                          }
-                        >
-                          <SelectTrigger className="h-8 text-xs" aria-labelledby="pc-group-label">
-                            <SelectValue placeholder="Seleccionar grupo" />
-                          </SelectTrigger>
-                          <SelectContent>
-                            {variantGroups.map((g) => (
-                              <SelectItem
-                                key={g.id}
-                                value={g.id}
-                              >
-                                {g.name}
-                              </SelectItem>
-                            ))}
-                          </SelectContent>
-                        </Select>
+                        <div className="min-w-0 flex-1">
+                          <VariantGroupPicker
+                            options={groupOptions}
+                            value={variantForm.variantGroupId}
+                            pinned={productGroupIds}
+                            labelledBy="pc-group-label"
+                            onChange={(value) =>
+                              setVariantForm((prev) => ({
+                                ...prev,
+                                variantGroupId: value,
+                              }))
+                            }
+                          />
+                        </div>
                         <Button
                           type="button"
                           variant="outline"
@@ -1251,10 +1298,11 @@ export default function ProductCatalogPage() {
                       </div>
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs">
+                      <label htmlFor="pv-unit" className="text-xs">
                         Unidad
                       </label>
                       <Input
+                        id="pv-unit"
                         className="h-8 text-xs"
                         value={variantForm.unit}
                         onChange={(e) =>
@@ -1267,10 +1315,11 @@ export default function ProductCatalogPage() {
                       />
                     </div>
                     <div className="space-y-1">
-                      <label className="text-xs">
+                      <label htmlFor="pv-cost" className="text-xs">
                         Costo (última compra)
                       </label>
                       <Input
+                        id="pv-cost"
                         className="h-8 text-xs text-right font-mono"
                         type="number"
                         value={variantForm.cost}
@@ -1281,22 +1330,6 @@ export default function ProductCatalogPage() {
                           }))
                         }
                         placeholder="Ej: 1200"
-                      />
-                    </div>
-                    <div className="space-y-1">
-                      <label className="text-xs">
-                        Atributos
-                      </label>
-                      <Input
-                        className="h-8 text-xs"
-                        value={variantForm.attributes}
-                        onChange={(e) =>
-                          setVariantForm((prev) => ({
-                            ...prev,
-                            attributes: e.target.value,
-                          }))
-                        }
-                        placeholder="aroma=Sport, tamaño=150ml"
                       />
                     </div>
                   </div>

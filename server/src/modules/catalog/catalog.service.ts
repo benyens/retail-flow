@@ -72,6 +72,13 @@ export interface QuickProductPayload {
   branchId?: string;
 }
 
+/** El producto guarda el id de su categoría: un id que no existe es un error del usuario, no un 500. */
+async function assertCategory(db: Pick<PrismaClient, "productCategory">, category: string | undefined) {
+  if (!category) return;
+  const found = await db.productCategory.findUnique({ where: { id: category }, select: { id: true } });
+  if (!found) throw new CatalogConflictError("La categoría elegida no existe (quizás se borró). Elige otra.");
+}
+
 export class CatalogService {
   constructor(private readonly prisma: PrismaClient) {}
 
@@ -92,6 +99,7 @@ export class CatalogService {
     warrantyMonths?: number | null;
   }) {
     const product = await this.prisma.$transaction(async (tx) => {
+      await assertCategory(tx, input.category);
       const created = await tx.product.create({
         data: {
           name: input.name,
@@ -123,6 +131,7 @@ export class CatalogService {
     }>,
   ) {
     const product = await this.prisma.$transaction(async (tx) => {
+      await assertCategory(tx, patch.category);
       await tx.product.update({
         where: { id },
         data: {

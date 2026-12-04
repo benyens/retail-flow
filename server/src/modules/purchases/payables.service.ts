@@ -62,12 +62,15 @@ export class PayablesService {
   }
 
   async payments(invoiceId: string) {
-    const payments = await this.prisma.supplierPayment.findMany({ where: { purchaseInvoiceId: invoiceId }, orderBy: { paidAt: "desc" } });
+    const payments = await this.prisma.supplierPayment.findMany({
+      where: { purchaseInvoiceId: invoiceId }, include: { creditReturn: { select: { number: true } } }, orderBy: { paidAt: "desc" },
+    });
     const users = await this.prisma.user.findMany({ where: { id: { in: [...new Set(payments.map(p => p.createdBy))] } }, select: { id: true, name: true } });
     const name = new Map(users.map(u => [u.id, u.name]));
     return payments.map(p => ({
       id: p.id, purchaseInvoiceId: p.purchaseInvoiceId, amount: Number(p.amount), method: p.method, paidAt: ymd(p.paidAt),
-      notes: p.notes ?? undefined, fromCash: !!p.cashSessionId, createdAt: p.createdAt.toISOString(), createdByName: name.get(p.createdBy) ?? "",
+      notes: p.notes ?? undefined, fromCash: !!p.cashSessionId, creditReturnNumber: p.creditReturn?.number,
+      createdAt: p.createdAt.toISOString(), createdByName: name.get(p.createdBy) ?? "",
     }));
   }
 

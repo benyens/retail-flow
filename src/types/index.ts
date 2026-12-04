@@ -913,8 +913,12 @@ export interface SupplierReturn {
   total: number;
   /** Descontado de la factura de origen. */
   appliedAmount: number;
-  /** total − descontado: queda a favor con el proveedor (0 si se anuló). */
+  /** Usado para pagar otras facturas del mismo proveedor. */
+  creditUsed: number;
+  /** total − descontado − usado: queda a favor con el proveedor (0 si se anuló). */
   creditBalance: number;
+  /** Pagos de otras facturas hechos con este saldo a favor (anular la devolución los deshace). */
+  creditUses: { paymentId: string; purchaseInvoiceId: string; invoiceNumber: string; amount: number; paidAt: string }[];
   createdAt: string;
   createdByName: string;
   voidedAt?: string;
@@ -928,7 +932,7 @@ export interface SupplierReturnList {
   from: string;
   to: string;
   /** Sin las anuladas. */
-  totals: { count: number; subtotal: number; tax: number; total: number; applied: number; creditBalance: number };
+  totals: { count: number; subtotal: number; tax: number; total: number; applied: number; creditUsed: number; creditBalance: number };
   /** Hasta 500, las más nuevas primero (incluye anuladas). */
   items: SupplierReturn[];
 }
@@ -942,6 +946,21 @@ export interface SupplierReturnable {
   /** Saldo por pagar de la factura (de ahí se descuenta la devolución). */
   pending: number;
   lines: { variantId: string; sku: string; productName: string; bought: number; returned: number; returnable: number; unitCost: number }[];
+}
+/** Saldo a favor con un proveedor: devoluciones sin anular con saldo, en las sucursales del usuario. */
+export interface SupplierCredit {
+  supplierId: string;
+  supplierName: string;
+  available: number;
+  /** De la más antigua a la más nueva: en ese orden se usan al pagar. */
+  returns: { id: string; number: number; branchId: string; branchName: string; createdAt: string; total: number; available: number }[];
+}
+export interface SupplierCreditPaymentResult {
+  /** Lo que se pagó con saldo a favor. */
+  applied: number;
+  paidAmount: number;
+  pending: number;
+  uses: { returnId: string; returnNumber: number; amount: number }[];
 }
 export interface SupplierReturnInput {
   branchId: string;
@@ -1498,6 +1517,8 @@ export interface SupplierPayment {
   notes?: string;
   /** Salió de la caja (efectivo). */
   fromCash: boolean;
+  /** Pagado con el saldo a favor de esta devolución. */
+  creditReturnNumber?: number;
   createdAt: string;
   createdByName: string;
 }

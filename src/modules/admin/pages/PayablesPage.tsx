@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Link } from "react-router-dom";
 import { toast } from "sonner";
 import { Receipt } from "lucide-react";
 import { apiClient } from "@/api";
@@ -46,12 +47,16 @@ export default function PayablesPage() {
     return [...map.entries()].sort((a, b) => b[1].pending - a[1].pending);
   }, [payables.data]);
   useEffect(() => { if (supplierId && !suppliers.some(([id]) => id === supplierId)) setSupplierId(""); }, [suppliers, supplierId]);
+  // Saldo a favor por devoluciones (de todos los locales del usuario: así lo usa el servidor al pagar).
+  const credits = useQuery({ queryKey: ["supplier-credits"], queryFn: () => apiClient.getSupplierCredits() });
+  const creditBySupplier = useMemo(() => new Map((credits.data ?? []).map((c) => [c.supplierId, c.available])), [credits.data]);
+  const creditTotal = (credits.data ?? []).reduce((t, c) => t + c.available, 0);
 
   if (!selectedBranch) return <p className="p-8 text-muted-foreground">Selecciona una sucursal.</p>;
   const pending = rows.reduce((s, r) => s + r.pending, 0);
   const overdue = rows.filter((r) => r.daysOverdue > 0);
   const soon = rows.filter((r) => r.daysToDue != null && r.daysToDue <= 7);
-  const refresh = () => Promise.all([qc.invalidateQueries({ queryKey: ["payables"] }), qc.invalidateQueries({ queryKey: ["dashboard"] })]);
+  const refresh = () => Promise.all(["payables", "dashboard", "supplier-credits", "supplier-returns", "supplier-return"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
   // Pagar en efectivo desde la caja: solo con la caja propia abierta.
   const ownSession = (branch: string) =>
     currentSession && currentSession.status === "OPEN" && currentSession.userId === auth.user?.id && selectedCashRegister?.branchId === branch ? currentSession.id : undefined;
@@ -63,10 +68,17 @@ export default function PayablesPage() {
         <p className="text-muted-foreground">{scope === "all" ? "Todos tus locales" : selectedBranch.name} · facturas de compra registradas a crédito</p>
       </header>
 
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className={cn("grid grid-cols-1 gap-3", creditTotal > 0 ? "sm:grid-cols-2 lg:grid-cols-4" : "sm:grid-cols-3")}>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Por pagar</p><p className="text-2xl font-semibold tabular-nums mt-1">{formatCurrency(pending)}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Vencido ({overdue.length})</p><p className={cn("text-2xl font-semibold tabular-nums mt-1", overdue.length > 0 && "text-destructive")}>{formatCurrency(overdue.reduce((s, r) => s + r.pending, 0))}</p></CardContent></Card>
         <Card><CardContent className="pt-5"><p className="text-sm text-muted-foreground">Vence en 7 días ({soon.length})</p><p className="text-2xl font-semibold tabular-nums mt-1">{formatCurrency(soon.reduce((s, r) => s + r.pending, 0))}</p></CardContent></Card>
+        {creditTotal > 0 && (
+          <Card><CardContent className="pt-5">
+            <p className="text-sm text-muted-foreground">Saldo a favor</p>
+            <p className="text-2xl font-semibold tabular-nums mt-1 text-success">{formatCurrency(creditTotal)}</p>
+            <p className="text-xs text-muted-foreground mt-1">de <Link to="/admin/devoluciones-proveedor" className="underline underline-offset-2">devoluciones</Link>; se usa al pagar</p>
+          </CardContent></Card>
+        )}
       </div>
 
       <div className="flex flex-wrap items-end gap-3">
@@ -105,7 +117,15 @@ export default function PayablesPage() {
           <tbody>
             {rows.map((r) => (
               <tr key={r.id} className="border-t">
-                <td data-label="Proveedor" className="p-3"><div className="min-w-0"><span className="font-medium">{r.supplierName}</span>{scope === "all" && <span className="block text-xs text-muted-foreground">{r.branchName}</span>}</div></td>
+                <td data-label="Proveedor" className="p-3">
+                  <div className="min-w-0">
+                    <span className="font-medium">{r.supplierName}</span>
+                    {scope === "all" && <span className="block text-xs text-muted-foreground">{r.branchName}</span>}
+                    {r.pending > 0 && (creditBySupplier.get(r.supplierId) ?? 0) > 0 && (
+                      <span className="block text-xs font-medium text-success">A favor {formatCurrency(creditBySupplier.get(r.supplierId)!)}</span>
+                    )}
+                  </div>
+                </td>
                 <td data-label="Factura" className="p-3"><div><span>N° {r.invoiceNumber}</span><span className="block text-xs text-muted-foreground">{fmtDay(r.invoiceDate)}</span></div></td>
                 <td data-label="Vence" className="p-3">
                   <div>
@@ -131,13 +151,14 @@ export default function PayablesPage() {
         </table>
       </div>
 
-      <PayDialog payable={paying} sessionId={paying ? ownSession(paying.branchId) : undefined} onClose={() => setPaying(null)} onDone={async () => { setPaying(null); await refresh(); }} />
+      <PayDialog payable={paying} sessionId={paying ? ownSession(paying.branchId) : undefined} credit={paying ? creditBySupplier.get(paying.supplierId) ?? 0 : 0}
+        onClose={() => setPaying(null)} onDone={async () => { setPaying(null); await refresh(); }} />
       <HistoryDialog payable={history} onClose={() => setHistory(null)} onChanged={refresh} />
     </div>
   );
 }
 
-function PayDialog({ payable, sessionId, onClose, onDone }: { payable: Payable | null; sessionId?: string; onClose: () => void; onDone: () => void }) {
+function PayDialog({ payable, sessionId, credit, onClose, onDone }: { payable: Payable | null; sessionId?: string; credit: number; onClose: () => void; onDone: () => void }) {
   const [amount, setAmount] = useState("");
   const [method, setMethod] = useState<SupplierPaymentMethod>("TRANSFER");
   const [paidAt, setPaidAt] = useState(localDay());
@@ -148,6 +169,21 @@ function PayDialog({ payable, sessionId, onClose, onDone }: { payable: Payable |
     if (!payable) return;
     setAmount(String(Math.round(payable.pending))); setMethod("TRANSFER"); setPaidAt(localDay()); setNotes(""); setFromCash(false);
   }, [payable]);
+  // Saldo a favor por devoluciones: se usa todo lo que alcance (de la devolución más antigua).
+  const payWithCredit = async () => {
+    if (!payable) return;
+    setBusy(true);
+    try {
+      const res = await apiClient.paySupplierWithCredit(payable.id);
+      const from = res.uses.map((u) => `N° ${u.returnNumber}`).join(", ");
+      toast.success(`Se usaron ${formatCurrency(res.applied)} de saldo a favor (devolución ${from}). ${res.pending > 0 ? `Queda ${formatCurrency(res.pending)} por pagar.` : "Factura pagada."}`);
+      onDone();
+    } catch (err) {
+      toast.error(errorMessage(err, "No se pudo usar el saldo a favor"));
+    } finally {
+      setBusy(false);
+    }
+  };
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!payable) return;
@@ -175,6 +211,16 @@ function PayDialog({ payable, sessionId, onClose, onDone }: { payable: Payable |
             <DialogTitle>Pagar factura N° {payable?.invoiceNumber}</DialogTitle>
             <DialogDescription>{payable?.supplierName} · saldo {formatCurrency(payable?.pending ?? 0)}</DialogDescription>
           </DialogHeader>
+          {credit > 0 && payable && (
+            <div className="rounded-md border border-success/30 bg-success/10 p-3 space-y-2">
+              <p className="text-sm">
+                Tienes <strong className="tabular-nums">{formatCurrency(credit)}</strong> a favor con {payable.supplierName} por devoluciones.
+              </p>
+              <Button type="button" variant="outline" size="sm" disabled={busy} onClick={payWithCredit}>
+                Pagar {formatCurrency(Math.min(credit, payable.pending))} con saldo a favor
+              </Button>
+            </div>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1"><Label htmlFor="pp-amount">Monto</Label><Input id="pp-amount" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} className="tabular-nums" /></div>
             <div className="space-y-1">
@@ -241,8 +287,8 @@ function HistoryDialog({ payable, onClose, onChanged }: { payable: Payable | nul
             {payments.data?.map((p) => (
               <li key={p.id} className="flex items-start justify-between gap-3 px-3 py-2">
                 <div className="min-w-0">
-                  <p>{fmtDay(p.paidAt)} · {getPaymentMethodLabel(p.method)}{p.fromCash ? " (de la caja)" : ""}</p>
-                  <p className="text-xs text-muted-foreground">{p.createdByName}{p.notes ? ` · ${p.notes}` : ""}</p>
+                  <p>{fmtDay(p.paidAt)} · {p.creditReturnNumber ? `Saldo a favor (devolución N° ${p.creditReturnNumber})` : getPaymentMethodLabel(p.method)}{p.fromCash ? " (de la caja)" : ""}</p>
+                  <p className="text-xs text-muted-foreground">{p.createdByName}{p.notes && !p.creditReturnNumber ? ` · ${p.notes}` : ""}</p>
                 </div>
                 <span className="tabular-nums font-medium shrink-0">{formatCurrency(p.amount)}</span>
               </li>

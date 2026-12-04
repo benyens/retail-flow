@@ -235,6 +235,10 @@ export interface ApiClient {
   /** Pago total o parcial; en efectivo con `sessionId` sale de la caja propia abierta. */
   paySupplier(purchaseInvoiceId: string, input: { amount: number; method: import('@/types').SupplierPaymentMethod; paidAt?: string; notes?: string; sessionId?: string }): Promise<{ id: string; paidAmount: number; pending: number }>;
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }>;
+  /** Saldo a favor por proveedor (devoluciones), en las sucursales del usuario o en una. ADMIN/MANAGER. */
+  getSupplierCredits(filters?: { branchId?: string; supplierId?: string }): Promise<import('@/types').SupplierCredit[]>;
+  /** Paga la factura con el saldo a favor del mismo proveedor; sin monto, todo lo que alcance. ADMIN/MANAGER. */
+  paySupplierWithCredit(purchaseInvoiceId: string, amount?: number): Promise<import('@/types').SupplierCreditPaymentResult>;
 
   /** Ventas por hora y día de la semana, y desempeño por cajero/a (ADMIN/MANAGER). */
   getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns>;

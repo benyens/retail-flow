@@ -86,6 +86,24 @@ try {
   const keep = await req(admin.token, 'POST', '/catalog/import', { ...base, updateExisting: false, dryRun: true, rows: [{ row: 2, sku: sku(1), price: 9999 }] });
   assert.equal(keep.rows[0].action, 'unchanged'); checks++;
 
+  // ---------------- Categoría del producto (por id) y errores del catálogo ----------------
+  // El Catálogo mandaba el nombre de la categoría y el servidor respondía 500 (clave foránea).
+  const abarrotes = arroz.product.category!;
+  const bebidas = await req(admin.token, 'POST', '/product-categories', { name: `${run} Bebidas` }, 201);
+  await req(admin.token, 'POST', '/product-categories', { name: `${run} Bebidas` }, 409); // nombre repetido
+  await req(cashier.token, 'POST', '/product-categories', { name: `${run} Cajero` }, 403);
+  assert.equal((await req(admin.token, 'PATCH', `/products/${arroz.productId}`, { category: bebidas.id })).category, bebidas.id); checks++;
+  const byName = await req(admin.token, 'PATCH', `/products/${arroz.productId}`, { category: abarrotes.name }, 409); // un nombre, no un id
+  assert.match(byName.message, /categoría elegida no existe/); checks++;
+  await req(admin.token, 'POST', '/products', { name: `${run} Categoría inválida`, category: 'no-existe', isActive: true }, 409);
+  assert.equal(await app.prisma.product.count({ where: { name: `${run} Categoría inválida` } }), 0); checks++;
+  assert.equal((await req(admin.token, 'PATCH', `/products/${arroz.productId}`, { category: '' })).category, ''); checks++; // sin categoría
+  await req(admin.token, 'PATCH', `/products/${arroz.productId}`, { category: abarrotes.id });
+  await req(admin.token, 'PATCH', `/products/${run}-no-existe`, { name: 'x' }, 404); // antes 500
+  const dupSku = await req(admin.token, 'POST', '/variants', { productId: arroz.productId, variantGroupId: arroz.variantGroupId,
+    sku: sku(1), name: 'Otra', unit: 'UN', attributes: {}, isActive: true }, 409); // SKU repetido: antes 500
+  assert.equal(dupSku.error, 'CONFLICT'); checks++;
+
   // ---------------- Fecha de cambio de precios (etiquetas) ----------------
   const priceRow = await app.prisma.salesVariantPrice.findUniqueOrThrow({ where: { variantId_priceListId: { variantId: arroz.id, priceListId: list.id } } });
   await new Promise(r => setTimeout(r, 20));
@@ -1026,7 +1044,7 @@ try {
       lines: [{ variantId: rv.get('R2')!.id, quantity: 1, unitCost: 2000 }] }, 201) as Ret;
     assert.deepEqual([r2.total, r2.appliedAmount, r2.creditBalance, await stockR('R2')], [2380, 0, 2380, 4]); checks++;
     const list = await req(mgrB.token, 'GET', `/supplier-returns?branchId=${B.id}&from=${chileToday}&to=${chileToday}`) as { totals: { count: number; total: number; applied: number; creditBalance: number }; items: Ret[] };
-    assert.deepEqual(list.totals, { count: 2, subtotal: 5000, tax: 950, total: 5950, applied: 3570, creditBalance: 2380 }); checks++;
+    assert.deepEqual(list.totals, { count: 2, subtotal: 5000, tax: 950, total: 5950, applied: 3570, creditUsed: 0, creditBalance: 2380 }); checks++;
     const vatAfter = await req(admin.token, 'GET', `/reports/vat?month=${month}`) as { credit: number; supplierReturns: { count: number; tax: number } };
     assert.equal(vatAfter.credit, vatBefore.credit + 3800 - 950); checks++;                                          // +IVA de la factura − IVA devuelto
     assert.ok(vatAfter.supplierReturns.count >= 2 && vatAfter.supplierReturns.tax >= 950); checks++;
@@ -1051,6 +1069,74 @@ try {
     assert.deepEqual(again.lines.map((l) => l.returnable), [10, 5]); checks++;
     await req(admin.token, 'DELETE', `/variants/${rv.get('R2')!.id}`, undefined, 409);
     assert.equal(await app.prisma.auditLog.count({ where: { action: { in: ['CREATE_SUPPLIER_RETURN', 'VOID_SUPPLIER_RETURN'] }, userId: mgrB.user.id } }), 3); checks++;
+
+    // ---- Saldo a favor: lo devuelto sin factura paga otras facturas del proveedor ----
+    type Credit = { supplierId: string; available: number; returns: { id: string; number: number; available: number }[] };
+    type CreditPay = { applied: number; paidAmount: number; pending: number; uses: { returnId: string; returnNumber: number; amount: number }[] };
+    type Pay = { amount: number; method: string; notes?: string; creditReturnNumber?: number };
+    const creditOf = async (token: string, branch?: string) =>
+      ((await req(token, 'GET', `/supplier-credits${branch ? `?branchId=${branch}` : ''}`) as Credit[]).find((c) => c.supplierId === supplier.id));
+    const paidOf = async (id: string) => Number((await app.prisma.purchaseInvoice.findUniqueOrThrow({ where: { id } })).paidAmount);
+    assert.deepEqual([(await creditOf(mgrB.token, B.id))?.available, (await creditOf(mgrB.token, B.id))?.returns.map((r) => r.number)], [2380, [r2.number]]); checks++;
+    const r3 = await req(mgrB.token, 'POST', '/supplier-returns', { branchId: B.id, supplierId: supplier.id, reason: 'OVERSTOCK',
+      lines: [{ variantId: rv.get('R3')!.id, quantity: 1, unitCost: 500 }] }, 201) as Ret;
+    assert.equal((await creditOf(mgrB.token))?.available, 2975); checks++;                                            // 2380 + 595
+    // Se usa de la devolución más antigua a la más nueva.
+    const cp1 = await req(mgrB.token, 'POST', `/purchases/${inv.id}/credit-payments`, { amount: 2500 }, 201) as CreditPay;
+    assert.deepEqual([cp1.applied, cp1.pending, cp1.uses.map((u) => [u.returnNumber, u.amount])], [2500, 21300, [[r2.number, 2380], [r3.number, 120]]]); checks++;
+    const invPays = await req(mgrB.token, 'GET', `/purchases/${inv.id}/payments`) as Pay[];
+    assert.deepEqual(invPays.filter((x) => x.creditReturnNumber).map((x) => [x.creditReturnNumber, x.amount, x.method]).sort(),
+      [[r2.number, 2380, 'OTHER'], [r3.number, 120, 'OTHER']].sort()); checks++;
+    assert.ok(invPays.every((x) => !x.creditReturnNumber || x.notes === `Saldo a favor de la devolución N° ${x.creditReturnNumber}`)); checks++;
+    const r2now = await req(mgrB.token, 'GET', `/supplier-returns/${r2.id}`) as Ret & { creditUsed: number; creditUses: { invoiceNumber: string; amount: number }[] };
+    assert.deepEqual([r2now.creditUsed, r2now.creditBalance, r2now.creditUses.map((u) => [u.invoiceNumber, u.amount])], [2380, 0, [[`${run}-DEV`, 2380]]]); checks++;
+    assert.deepEqual([(await creditOf(mgrB.token))?.available, (await creditOf(mgrB.token))?.returns.map((r) => r.number)], [475, [r3.number]]); checks++;
+    const tooMuch = await req(mgrB.token, 'POST', `/purchases/${inv.id}/credit-payments`, { amount: 10000 }, 409);
+    assert.match(tooMuch.message, /saldo a favor con .* es \$475/); checks++;
+    await req(mgrB.token, 'POST', `/purchases/${inv.id}/credit-payments`, { amount: -5 }, 422);
+    // Sin monto usa todo lo que alcance; sin saldo, 409.
+    const cp2 = await req(mgrB.token, 'POST', `/purchases/${inv.id}/credit-payments`, {}, 201) as CreditPay;
+    assert.deepEqual([cp2.applied, cp2.pending, await paidOf(inv.id)], [475, 20825, 2975]); checks++;
+    assert.equal(await creditOf(mgrB.token), undefined); checks++;
+    const none = await req(mgrB.token, 'POST', `/purchases/${inv.id}/credit-payments`, {}, 409);
+    assert.match(none.message, /No hay saldo a favor/); checks++;
+    // Dos pagos a la vez no gastan el mismo saldo.
+    const r4 = await req(mgrB.token, 'POST', '/supplier-returns', { branchId: B.id, supplierId: supplier.id, reason: 'OTHER',
+      lines: [{ variantId: rv.get('R3')!.id, quantity: 1, unitCost: 500 }] }, 201) as Ret;
+    const race = await Promise.all([0, 1].map(() => app.inject({ method: 'POST', url: `/api/v1/purchases/${inv.id}/credit-payments`, headers: { authorization: `Bearer ${mgrB.token}` }, payload: { amount: 595 } })));
+    assert.deepEqual(race.map((x) => x.statusCode).sort(), [201, 409]); checks++;
+    assert.deepEqual([await paidOf(inv.id), Number((await app.prisma.supplierReturn.findUniqueOrThrow({ where: { id: r4.id } })).creditUsed)], [3570, 595]); checks++;
+    // La base no deja usar más que el total aunque alguien se salte el servicio.
+    await assert.rejects(app.prisma.$executeRaw`UPDATE supplier_returns SET "creditUsed" = total + 1 WHERE id = ${r4.id}`); checks++;
+    // Otro proveedor no usa este saldo; permisos.
+    const otherInv = await req(mgrB.token, 'POST', '/purchases', { branchId: B.id, supplierId: other.id, invoiceNumber: `${run}-OTRO`, invoiceDate: chileToday,
+      lines: [{ variantId: rv.get('R1')!.id, quantity: 1, unitCost: 1000 }], payment: { paid: false } }, 201);
+    const otherR = await req(mgrB.token, 'POST', `/purchases/${otherInv.id}/credit-payments`, {}, 409);
+    assert.match(otherR.message, new RegExp(`No hay saldo a favor con ${run} Otro proveedor`)); checks++;
+    await req(cashier.token, 'GET', '/supplier-credits', undefined, 403);
+    await req(cashier.token, 'POST', `/purchases/${inv.id}/credit-payments`, {}, 403);
+    await req(mgrA.token, 'GET', `/supplier-credits?branchId=${B.id}`, undefined, 403);
+    await req(mgrA.token, 'POST', `/purchases/${inv.id}/credit-payments`, {}, 403);
+    // Saldo de otro local: el admin lo usa en B; quien solo ve A no puede anular esa devolución.
+    await req(admin.token, 'POST', '/catalog/import', { ...base, branchId: A.id, dryRun: false, rows: [
+      { row: 2, sku: `${run}-R3`, name: `${run} Cable`, price: 1990, cost: 500, stock: 2 },
+    ] });
+    const rA = await req(admin.token, 'POST', '/supplier-returns', { branchId: A.id, supplierId: supplier.id, reason: 'OTHER',
+      lines: [{ variantId: rv.get('R3')!.id, quantity: 1, unitCost: 500 }] }, 201) as Ret;
+    assert.equal(await creditOf(mgrB.token), undefined); checks++;                                                   // mgrB no ve el saldo de A
+    const cpA = await req(admin.token, 'POST', `/purchases/${inv.id}/credit-payments`, {}, 201) as CreditPay;
+    assert.deepEqual(cpA.uses.map((u) => [u.returnNumber, u.amount]), [[rA.number, 595]]); checks++;
+    const blocked = await req(mgrA.token, 'POST', `/supplier-returns/${rA.id}/void`, undefined, 409);
+    assert.match(blocked.message, new RegExp(`pagó la factura N° ${run}-DEV de `)); checks++;
+    assert.equal((await app.prisma.supplierReturn.findUniqueOrThrow({ where: { id: rA.id } })).voidedAt, null); checks++;
+    await req(admin.token, 'POST', `/supplier-returns/${rA.id}/void`);
+    assert.equal(await paidOf(inv.id), 3570); checks++;
+    // Anular una devolución cuyo saldo pagó facturas: esos pagos se deshacen.
+    const v2 = await req(mgrB.token, 'POST', `/supplier-returns/${r2.id}/void`) as Ret & { creditUsed: number; creditUses: unknown[] };
+    assert.deepEqual([v2.creditBalance, v2.creditUsed, v2.creditUses.length, await paidOf(inv.id)], [0, 0, 0, 1190]); checks++;
+    const left = await req(mgrB.token, 'GET', `/purchases/${inv.id}/payments`) as Pay[];
+    assert.deepEqual(left.map((x) => x.creditReturnNumber).sort(), [r3.number, r3.number, r4.number].sort()); checks++;
+    assert.ok(await app.prisma.auditLog.count({ where: { action: 'PAY_SUPPLIER_CREDIT', entityId: inv.id } }) >= 4); checks++;
   }
 
   // ---------------- Ediciones parciales (zod 4) ----------------
@@ -1070,7 +1156,7 @@ try {
     assert.deepEqual([catEdited.isActive, catEdited.description], [false, 'Temporada']); checks++;
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas, historial de stock, devoluciones a proveedor).`);
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas, historial de stock, devoluciones a proveedor, saldo a favor y categorías del catálogo)`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

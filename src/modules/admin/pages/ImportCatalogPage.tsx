@@ -8,6 +8,7 @@ import { useApp } from "@/state/AppContext";
 import type { CatalogImportAction, CatalogImportRow, CatalogImportRowResult } from "@/types";
 import { branchPriceListId } from "@/utils/prices";
 import { IMPORT_FIELDS, TEMPLATE_ROWS, buildRows, cellText, detectColumns, findHeaderRow, type ColumnMap, type ImportField } from "@/utils/catalogImport";
+import { readFirstSheet } from "@/utils/spreadsheet";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -27,23 +28,9 @@ const ACTIONS: Record<CatalogImportAction, { label: string; className: string }>
 type Sheet = { name: string; rows: unknown[][]; headerRow: number; rowOffset: number };
 type Phase = "idle" | "reviewing" | "reviewed" | "importing" | "done";
 
-/** Lee la primera hoja. Los CSV se leen como texto (UTF-8 o Windows-1252) y sin convertir números. */
+/** Lee la primera hoja (ver `readFirstSheet`). */
 async function readSheet(file: File): Promise<Sheet> {
-  const XLSX = await import("xlsx");
-  const buffer = await file.arrayBuffer();
-  let workbook;
-  if (/\.(csv|txt)$/i.test(file.name)) {
-    let text: string;
-    try { text = new TextDecoder("utf-8", { fatal: true }).decode(buffer); } catch { text = new TextDecoder("windows-1252").decode(buffer); }
-    // raw: "1.290" queda como texto y se interpreta en formato chileno (no como 1,29).
-    workbook = XLSX.read(text.replace(/^\uFEFF/, ""), { type: "string", raw: true });
-  } else {
-    workbook = XLSX.read(buffer, { type: "array" });
-  }
-  const sheet = workbook.Sheets[workbook.SheetNames[0]!];
-  if (!sheet || !sheet["!ref"]) throw new Error("El archivo no tiene datos");
-  const rows = XLSX.utils.sheet_to_json<unknown[]>(sheet, { header: 1, raw: true, defval: "", blankrows: true });
-  const rowOffset = XLSX.utils.decode_range(sheet["!ref"]).s.r;
+  const { rows, rowOffset } = await readFirstSheet(file);
   return { name: file.name, rows, headerRow: findHeaderRow(rows), rowOffset };
 }
 

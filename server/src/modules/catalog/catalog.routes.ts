@@ -47,11 +47,13 @@ const wholesaleTierPatchSchema = wholesaleTierSchema.partial();
 export async function catalogRoutes(fastify: FastifyInstance) {
   const service = new CatalogService(fastify.prisma);
 
-  function handleError(err: unknown, reply: import("fastify").FastifyReply, request: import("fastify").FastifyRequest) {
+  function handleError(err: unknown, reply: import("fastify").FastifyReply, _request: import("fastify").FastifyRequest) {
     if (err instanceof CatalogConflictError) return reply.status(err.statusCode).send({ error: "CATALOG_CONFLICT", message: err.message });
     if (err instanceof CatalogNotFoundError) return reply.status(err.statusCode).send({ error: "CATALOG_NOT_FOUND", message: err.message });
-    request.log.error(err);
-    return reply.status(500).send({ error: "INTERNAL_ERROR" });
+    // El resto va al manejador global: traduce los errores conocidos de Prisma (SKU o código repetido
+    // 409, categoría o grupo que no existe 409) y registra los demás como 500 sin detalles internos.
+    // Antes todo salía como 500.
+    throw err;
   }
 
   const rw = [fastify.authenticate, fastify.authorize(["ADMIN", "MANAGER"])];

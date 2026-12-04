@@ -36,9 +36,15 @@ function lastMonth(): [string, string] {
   return [`${py}-${mm}-01`, `${py}-${mm}-${String(new Date(Date.UTC(py, pm, 0)).getUTCDate()).padStart(2, "0")}`];
 }
 /** Dónde quedó el valor: descontado de la factura, a favor o ambos. */
-const settlement = (r: Pick<SupplierReturn, "total" | "appliedAmount" | "creditBalance" | "voidedAt">) =>
-  r.voidedAt ? "Anulada" : r.appliedAmount >= r.total ? "Descontada de la factura"
-    : r.appliedAmount > 0 ? `${formatCurrency(r.appliedAmount)} descontados · ${formatCurrency(r.creditBalance)} a favor` : `${formatCurrency(r.creditBalance)} a favor`;
+const settlement = (r: Pick<SupplierReturn, "total" | "appliedAmount" | "creditUsed" | "creditBalance" | "voidedAt">) => {
+  if (r.voidedAt) return "Anulada";
+  if (r.appliedAmount >= r.total) return "Descontada de la factura";
+  const parts: string[] = [];
+  if (r.appliedAmount > 0) parts.push(`${formatCurrency(r.appliedAmount)} descontados`);
+  if (r.creditUsed > 0) parts.push(`${formatCurrency(r.creditUsed)} usados en otras facturas`);
+  if (r.creditBalance > 0) parts.push(`${formatCurrency(r.creditBalance)} a favor`);
+  return parts.join(" · ");
+};
 
 /** Devoluciones a proveedor: mercadería que sale del local y se descuenta de lo que se le debe. */
 export default function SupplierReturnsPage() {
@@ -63,7 +69,7 @@ export default function SupplierReturnsPage() {
 
   if (!selectedBranch) return <p className="p-8 text-muted-foreground">Selecciona una sucursal.</p>;
   const r = list.data;
-  const refresh = () => Promise.all(["supplier-returns", "stock", "payables", "purchases", "vat", "stock-history"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
+  const refresh = () => Promise.all(["supplier-returns", "supplier-credits", "stock", "payables", "purchases", "vat", "stock-history"].map((k) => qc.invalidateQueries({ queryKey: [k] })));
   const [lmFrom, lmTo] = lastMonth();
   const presets: [string, string, string][] = [["Este mes", `${localDay().slice(0, 7)}-01`, localDay()], ["Mes pasado", lmFrom, lmTo], ["3 meses", daysAgo(89), localDay()]];
   const closeCreate = () => {
@@ -125,7 +131,9 @@ export default function SupplierReturnsPage() {
             <Card className={cn(r.totals.creditBalance > 0 && "border-amber-300 dark:border-amber-800")}><CardContent className="pt-5">
               <p className="text-sm text-muted-foreground">A favor con proveedores</p>
               <p className="text-2xl font-semibold tabular-nums mt-1">{formatCurrency(r.totals.creditBalance)}</p>
-              <p className="text-xs text-muted-foreground mt-1">pedir nota de crédito o descontar del próximo pago</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {r.totals.creditUsed > 0 && `ya se usaron ${formatCurrency(r.totals.creditUsed)} · `}se usa al pagar en <Link to="/admin/por-pagar" className="underline underline-offset-2">Por pagar</Link>
+              </p>
             </CardContent></Card>
             <Card><CardContent className="pt-5">
               <p className="text-sm text-muted-foreground">IVA devuelto</p>
@@ -138,9 +146,9 @@ export default function SupplierReturnsPage() {
             <div className="flex flex-wrap items-end justify-between gap-3">
               <h2 id="returns-title" className="text-lg font-semibold">Devoluciones</h2>
               <Button variant="outline" disabled={!r.items.length} onClick={() => exportCsv(`devoluciones-proveedor-${from}-a-${to}.csv`, [
-                ["N°", "Fecha", "Local", "Proveedor", "RUT", "Factura", "Nota de crédito", "Motivo", "Neto", "IVA", "Total", "Descontado", "A favor", "Registró", "Estado"],
+                ["N°", "Fecha", "Local", "Proveedor", "RUT", "Factura", "Nota de crédito", "Motivo", "Neto", "IVA", "Total", "Descontado", "Usado en otras facturas", "A favor", "Registró", "Estado"],
                 ...r.items.map((i) => [i.number, formatDateTime(i.createdAt), i.branchName, i.supplierName, i.supplierRut, i.invoiceNumber ?? "", i.creditNoteNumber ?? "", returnReasonLabel(i.reason),
-                  i.subtotal, i.tax, i.total, i.appliedAmount, i.creditBalance, i.createdByName, i.voidedAt ? "Anulada" : "Vigente"]),
+                  i.subtotal, i.tax, i.total, i.appliedAmount, i.creditUsed, i.creditBalance, i.createdByName, i.voidedAt ? "Anulada" : "Vigente"]),
               ])}>Exportar CSV</Button>
             </div>
             <div className="md:border md:rounded-lg md:overflow-x-auto">
@@ -390,7 +398,8 @@ function ReturnDetailDialog({ id, onClose, onVoided }: { id: string | null; onCl
     setBusy(true);
     try {
       await apiClient.voidSupplierReturn(d.id);
-      toast.success(`Devolución N° ${d.number} anulada: el stock volvió${d.appliedAmount > 0 ? " y la factura recuperó su saldo" : ""}`);
+      const undone = [d.appliedAmount > 0 && "la factura recuperó su saldo", d.creditUses.length > 0 && "se deshicieron los pagos hechos con su saldo a favor"].filter(Boolean);
+      toast.success(`Devolución N° ${d.number} anulada: el stock volvió${undone.length ? ` y ${undone.join(" y ")}` : ""}`);
       await qc.invalidateQueries({ queryKey: ["supplier-return", d.id] });
       onVoided();
       setConfirming(false);
@@ -433,9 +442,26 @@ function ReturnDetailDialog({ id, onClose, onVoided }: { id: string | null; onCl
                 {d.voidedAt ? `Anulada${d.voidedByName ? ` por ${d.voidedByName}` : ""} el ${formatDateTime(d.voidedAt)}.` : `${settlement(d)}.`}
               </p>
             </div>
+            {d.creditUses.length > 0 && (
+              <div className="space-y-1">
+                <p className="font-medium">Su saldo a favor pagó</p>
+                <ul className="rounded-md border divide-y">
+                  {d.creditUses.map((u) => (
+                    <li key={u.paymentId} className="flex justify-between gap-3 p-2.5">
+                      <span>Factura N° {u.invoiceNumber} <span className="text-muted-foreground">· {new Date(`${u.paidAt}T12:00:00`).toLocaleDateString("es-CL")}</span></span>
+                      <span className="tabular-nums">{formatCurrency(u.amount)}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             {confirming && !d.voidedAt && (
               <div role="alert" className="rounded-md border border-destructive/40 p-3 space-y-2">
-                <p>Las unidades vuelven al stock de {d.branchName}{d.appliedAmount > 0 ? ` y la factura ${d.invoiceNumber} vuelve a deber ${formatCurrency(d.appliedAmount)}` : ""}. Úsalo solo si se registró por error o el proveedor no la aceptó.</p>
+                <p>
+                  Las unidades vuelven al stock de {d.branchName}{d.appliedAmount > 0 ? ` y la factura ${d.invoiceNumber} vuelve a deber ${formatCurrency(d.appliedAmount)}` : ""}.
+                  {d.creditUses.length > 0 && ` También se deshacen los pagos hechos con su saldo a favor: ${d.creditUses.map((u) => `la factura ${u.invoiceNumber} vuelve a deber ${formatCurrency(u.amount)}`).join(", ")}.`}
+                  {" "}Úsalo solo si se registró por error o el proveedor no la aceptó.
+                </p>
                 <div className="flex gap-2">
                   <Button size="sm" variant="destructive" onClick={voidIt} disabled={busy}>{busy ? "Anulando…" : "Sí, anular"}</Button>
                   <Button size="sm" variant="outline" onClick={() => setConfirming(false)} disabled={busy}>No</Button>

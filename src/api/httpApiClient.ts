@@ -258,6 +258,12 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   setPurchaseDueDate(purchaseInvoiceId: string, dueDate: string | null): Promise<{ id: string; dueDate?: string }> {
     return put(`/purchases/${encodeURIComponent(purchaseInvoiceId)}/due-date`, { dueDate });
   }
+  getSupplierCredits(filters: { branchId?: string; supplierId?: string } = {}): Promise<import('@/types').SupplierCredit[]> {
+    return get(`/supplier-credits${qs({ branchId: filters.branchId, supplierId: filters.supplierId })}`);
+  }
+  paySupplierWithCredit(purchaseInvoiceId: string, amount?: number): Promise<import('@/types').SupplierCreditPaymentResult> {
+    return post(`/purchases/${encodeURIComponent(purchaseInvoiceId)}/credit-payments`, amount === undefined ? {} : { amount });
+  }
   getSalesPatterns(filters: { branchId?: string; from: string; to: string }): Promise<import('@/types').SalesPatterns> {
     return get(`/reports/sales-patterns${qs({ branchId: filters.branchId, from: filters.from, to: filters.to })}`);
   }

@@ -30,27 +30,36 @@ const detailInclude = {
   branch: { select: { name: true } },
   purchaseInvoice: { select: { invoiceNumber: true } },
   lines: { include: { variant: { select: { sku: true, name: true, product: { select: { name: true } } } } } },
+  creditPayments: {
+    select: { id: true, purchaseInvoiceId: true, amount: true, paidAt: true, purchaseInvoice: { select: { invoiceNumber: true } } },
+    orderBy: { createdAt: "asc" },
+  },
 } satisfies Prisma.SupplierReturnInclude;
 type ReturnRow = Prisma.SupplierReturnGetPayload<{ include: typeof detailInclude }>;
 
 /**
  * Devoluciones a proveedor. La mercadería sale del stock (sin dejarlo negativo) y el valor con
  * IVA se descuenta de la factura de origen si tiene saldo (como un pago "Devolución N° X");
- * lo que no alcanza queda a favor con el proveedor. Anular devuelve el stock y el descuento.
+ * lo que no alcanza queda a favor con el proveedor y sirve para pagar otras facturas suyas
+ * (`SupplierCreditService`). Anular devuelve el stock, el descuento y los pagos hechos con ese saldo.
  */
 export class SupplierReturnService {
   constructor(private readonly prisma: PrismaClient) {}
 
   private toDTO(r: ReturnRow, users: Map<string, string>) {
-    const total = Number(r.total), applied = Number(r.appliedAmount);
+    const total = Number(r.total), applied = Number(r.appliedAmount), used = Number(r.creditUsed);
     return {
       id: r.id, number: r.number, branchId: r.branchId, branchName: r.branch.name,
       supplierId: r.supplierId, supplierName: r.supplier.name, supplierRut: r.supplier.rut,
       purchaseInvoiceId: r.purchaseInvoiceId ?? undefined, invoiceNumber: r.purchaseInvoice?.invoiceNumber,
       reason: r.reason, creditNoteNumber: r.creditNoteNumber ?? undefined, notes: r.notes ?? undefined,
-      subtotal: Number(r.subtotal), tax: Number(r.tax), total, appliedAmount: applied,
+      subtotal: Number(r.subtotal), tax: Number(r.tax), total, appliedAmount: applied, creditUsed: used,
       /** Lo que queda a favor con el proveedor (0 si se anuló). */
-      creditBalance: r.voidedAt ? 0 : Math.max(0, total - applied),
+      creditBalance: r.voidedAt ? 0 : Math.max(0, Math.round((total - applied - used) * 100) / 100),
+      creditUses: r.creditPayments.map((p) => ({
+        paymentId: p.id, purchaseInvoiceId: p.purchaseInvoiceId, invoiceNumber: p.purchaseInvoice.invoiceNumber,
+        amount: Number(p.amount), paidAt: p.paidAt.toISOString().slice(0, 10),
+      })),
       createdAt: r.createdAt.toISOString(), createdByName: users.get(r.createdBy) ?? "",
       voidedAt: r.voidedAt?.toISOString(), voidedByName: r.voidedBy ? users.get(r.voidedBy) ?? "" : undefined,
       lines: r.lines.map((l) => ({
@@ -194,7 +203,7 @@ export class SupplierReturnService {
     return this.get(created);
   }
 
-  async void(id: string, actorId: string) {
+  async void(id: string, actorId: string, actorBranchIds: string[]) {
     await this.prisma.$transaction(async (tx) => {
       const ret = await tx.supplierReturn.findUnique({ where: { id }, include: { lines: true, supplier: { select: { name: true } } } });
       if (!ret) throw new SupplierReturnError("La devolución no existe", 404);
@@ -223,9 +232,33 @@ export class SupplierReturnService {
         if (upd === 0) throw new SupplierReturnError("No se pudo devolver el descuento a la factura");
         if (ret.paymentId) await tx.supplierPayment.deleteMany({ where: { id: ret.paymentId } });
       }
+      // Lo pagado con su saldo a favor se deshace: esas facturas vuelven a deber ese monto. Se lee
+      // con la devolución ya bloqueada (el updateMany de arriba), así no se escapa un pago simultáneo.
+      const creditPayments = await tx.supplierPayment.findMany({
+        where: { creditReturnId: id },
+        select: { id: true, purchaseInvoiceId: true, amount: true, purchaseInvoice: { select: { invoiceNumber: true, branchId: true, branch: { select: { name: true } } } } },
+      });
+      // Anular deja otra vez por pagar esas facturas: quien anula tiene que tener acceso a sus locales.
+      const foreign = creditPayments.find((p) => !actorBranchIds.includes(p.purchaseInvoice.branchId));
+      if (foreign) {
+        throw new SupplierReturnError(`Su saldo a favor pagó la factura N° ${foreign.purchaseInvoice.invoiceNumber} de ${foreign.purchaseInvoice.branch.name}: anúlala con alguien que tenga acceso a ese local`);
+      }
+      for (const p of creditPayments) {
+        const upd = await tx.$executeRaw`
+          UPDATE purchase_invoices SET "paidAmount" = "paidAmount" - ${p.amount}::numeric, "updatedAt" = NOW()
+          WHERE id = ${p.purchaseInvoiceId} AND "paidAmount" >= ${p.amount}::numeric`;
+        if (upd === 0) throw new SupplierReturnError("No se pudo deshacer un pago hecho con este saldo a favor");
+      }
+      if (creditPayments.length) {
+        await tx.supplierPayment.deleteMany({ where: { creditReturnId: id } });
+        await tx.supplierReturn.update({ where: { id }, data: { creditUsed: 0 } });
+      }
       await AuditService.log(tx, {
         userId: actorId, action: "VOID_SUPPLIER_RETURN", entityType: "SupplierReturn", entityId: id,
-        beforeData: { number: ret.number, total: Number(ret.total), applied },
+        beforeData: {
+          number: ret.number, total: Number(ret.total), applied, creditUsed: creditPayments.reduce((t, p) => t + Number(p.amount), 0),
+          creditPayments: creditPayments.map((p) => ({ purchaseInvoiceId: p.purchaseInvoiceId, amount: Number(p.amount) })),
+        },
       });
     });
     return this.get(id);
@@ -258,7 +291,7 @@ export class SupplierReturnService {
       totals: {
         count: active.length, subtotal: active.reduce((t, i) => t + i.subtotal, 0), tax: active.reduce((t, i) => t + i.tax, 0),
         total: active.reduce((t, i) => t + i.total, 0), applied: active.reduce((t, i) => t + i.appliedAmount, 0),
-        creditBalance: active.reduce((t, i) => t + i.creditBalance, 0),
+        creditUsed: active.reduce((t, i) => t + i.creditUsed, 0), creditBalance: active.reduce((t, i) => t + i.creditBalance, 0),
       },
       items,
     };

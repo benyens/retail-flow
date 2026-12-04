@@ -13,9 +13,14 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import type { VariantGroup, WholesaleTier, VariantWithProduct } from "@/types";
 import { formatCurrency } from "@/utils/format";
-import * as XLSX from "xlsx";
+import { buildGroupOptions, fold, isGenericGroupName, matchGroupOptions } from "@/utils/variantGroups";
+import { cellText, parseNumber } from "@/utils/catalogImport";
+import { readFirstSheet } from "@/utils/spreadsheet";
 
 type Mode = "new" | "edit";
+
+/** Grupos que se dibujan por tanda: con un catálogo grande hay uno por producto. */
+const LIST_BATCH = 100;
 
 // ---- helper para evitar tramos duplicados ----
 const dedupeTiers = (list: WholesaleTier[]): WholesaleTier[] => {
@@ -65,8 +70,9 @@ export default function WholesalePage() {
         setGroups(gs);
         updateTiers(() => ts);
         setVariants(vs);
-        if (!selectedGroupId && gs.length > 0) {
-          setSelectedGroupId(gs[0].id);
+        const first = buildGroupOptions(gs, vs)[0];
+        if (!selectedGroupId && first) {
+          setSelectedGroupId(first.id);
         }
       } catch (err) {
         console.error(err);
@@ -80,14 +86,20 @@ export default function WholesalePage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const filteredGroups = useMemo(() => {
-    const q = search.toLowerCase();
-    return groups.filter(
-      (g) =>
-        g.name.toLowerCase().includes(q) ||
-        (g.description ?? "").toLowerCase().includes(q)
-    );
-  }, [groups, search]);
+  // Cada producto de una sola variante tiene su grupo "Única": se muestran con el nombre del
+  // producto y se buscan por producto, variante o SKU.
+  const groupOptions = useMemo(
+    () => buildGroupOptions(groups, variants),
+    [groups, variants]
+  );
+  const filteredGroups = useMemo(
+    () => matchGroupOptions(groupOptions, search),
+    [groupOptions, search]
+  );
+  const [shown, setShown] = useState(LIST_BATCH);
+  useEffect(() => setShown(LIST_BATCH), [search]);
+  const currentLabel =
+    groupOptions.find((o) => o.id === selectedGroupId)?.label ?? "";
 
   const currentGroup = useMemo(
     () => groups.find((g) => g.id === selectedGroupId) ?? null,
@@ -225,11 +237,12 @@ export default function WholesalePage() {
             {/* Columna izquierda: grupos */}
             <div className="space-y-3">
               <div>
-                <label className="text-sm font-medium mb-1 block">
+                <label htmlFor="wholesale-search" className="text-sm font-medium mb-1 block">
                   Buscar producto base mayorista
                 </label>
                 <Input
-                  placeholder="Ej: Desodorante, Shampoo..."
+                  id="wholesale-search"
+                  placeholder="Producto, variante o SKU…"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -237,31 +250,56 @@ export default function WholesalePage() {
 
               <div className="border rounded-lg h-72 overflow-auto bg-background text-sm">
                 {loading ? (
-                  <p className="p-3 text-muted-foreground">Cargando...</p>
-                ) : filteredGroups.length === 0 ? (
+                  <p className="p-3 text-muted-foreground">Cargando…</p>
+                ) : groups.length === 0 ? (
                   <p className="p-3 text-muted-foreground">
                     No hay grupos de variantes configurados.
                   </p>
+                ) : filteredGroups.length === 0 ? (
+                  <p className="p-3 text-muted-foreground">
+                    Ningún producto base coincide con la búsqueda.
+                  </p>
                 ) : (
-                  filteredGroups.map((g) => (
-                    <button
-                      key={g.id}
-                      className={`w-full text-left px-3 py-2 border-b last:border-0 hover:bg-muted ${
-                        g.id === selectedGroupId ? "bg-muted" : ""
-                      }`}
-                      onClick={() => {
-                        setSelectedGroupId(g.id);
-                        resetForm();
-                      }}
-                    >
-                      <p className="font-medium">{g.name}</p>
-                      {g.description && (
+                  <>
+                    {filteredGroups.slice(0, shown).map((g) => (
+                      <button
+                        key={g.id}
+                        type="button"
+                        aria-current={g.id === selectedGroupId ? "true" : undefined}
+                        className={`w-full text-left px-3 py-2 border-b last:border-0 hover:bg-muted ${
+                          g.id === selectedGroupId ? "bg-muted" : ""
+                        }`}
+                        onClick={() => {
+                          setSelectedGroupId(g.id);
+                          resetForm();
+                        }}
+                      >
+                        <p className="font-medium">{g.label}</p>
+                        {g.detail && (
+                          <p className="text-xs text-muted-foreground">
+                            {g.detail}
+                          </p>
+                        )}
+                      </button>
+                    ))}
+                    {filteredGroups.length > shown && (
+                      <div className="p-3 space-y-2 text-center">
                         <p className="text-xs text-muted-foreground">
-                          {g.description}
+                          Mostrando {shown.toLocaleString("es-CL")} de{" "}
+                          {filteredGroups.length.toLocaleString("es-CL")}. Busca para ir directo a uno.
                         </p>
-                      )}
-                    </button>
-                  ))
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          onClick={() => setShown((n) => n + LIST_BATCH)}
+                        >
+                          Mostrar{" "}
+                          {Math.min(LIST_BATCH, filteredGroups.length - shown).toLocaleString("es-CL")}{" "}
+                          más
+                        </Button>
+                      </div>
+                    )}
+                  </>
                 )}
               </div>
             </div>
@@ -274,7 +312,7 @@ export default function WholesalePage() {
                     <p className="text-sm font-semibold">
                       Producto base mayorista seleccionado:
                     </p>
-                    <p>{currentGroup.name}</p>
+                    <p>{currentLabel || currentGroup.name}</p>
                     {currentGroup.description && (
                       <p className="text-xs text-muted-foreground">
                         {currentGroup.description}
@@ -501,8 +539,10 @@ export default function WholesalePage() {
               <code className="bg-muted px-1 rounded">
                 group_name, minQty, unitPrice
               </code>
-              . Donde <code>group_name</code> coincide con el nombre del
-              producto base mayorista (grupo de variantes).
+              . En <code>group_name</code> va el producto base mayorista tal
+              como sale en la lista de arriba (en los productos de una sola
+              variante, el nombre del producto). También sirve una columna{" "}
+              <code>sku</code> con el SKU de cualquiera de sus variantes.
             </p>
             <Input
               type="file"
@@ -513,64 +553,116 @@ export default function WholesalePage() {
                 if (!file) return;
                 if (file.size > 5 * 1024 * 1024) { toast.error("El archivo debe pesar como máximo 5 MB"); return; }
                 try {
-                  const data = await file.arrayBuffer();
-                  const workbook = XLSX.read(data, { type: "array" });
-                  const sheetName = workbook.SheetNames[0];
-                  const sheet = workbook.Sheets[sheetName];
-                  const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(
-                    sheet,
-                    { defval: "" }
-                  );
+                  const sheet = await readFirstSheet(file);
+                  const [header = [], ...body] = sheet.rows;
+                  const col = (name: string) =>
+                    header.findIndex((h) => cellText(h).toLowerCase() === name.toLowerCase());
+                  const cols = { name: col("group_name"), sku: col("sku"), minQty: col("minQty"), unitPrice: col("unitPrice") };
+                  const cell = (r: unknown[], i: number) => (i >= 0 ? r[i] : "");
+                  const rows = body
+                    .map((r) => ({
+                      group_name: cellText(cell(r, cols.name)),
+                      sku: cellText(cell(r, cols.sku)),
+                      minQty: cell(r, cols.minQty),
+                      unitPrice: cell(r, cols.unitPrice),
+                    }))
+                    .filter((r) => r.group_name || r.sku);
 
                   if (rows.length === 0) {
-                    toast.error("El archivo está vacío");
+                    toast.error(
+                    cols.name < 0 && cols.sku < 0
+                      ? "No se encontró la columna group_name ni sku en la primera fila"
+                      : "El archivo no trae filas con producto base"
+                  );
                     return;
                   }
 
-                  const groupsByName = new Map(
-                    groups.map((g) => [g.name.toLowerCase(), g])
-                  );
+                  // Nombre (el del grupo o, en los "Única", el del producto) → grupo. Un
+                  // nombre que calza con dos grupos no se adivina: se informa.
+                  const byName = new Map<string, string[]>();
+                  const addName = (name: string, id: string) => {
+                    const key = fold(name.trim());
+                    if (!key) return;
+                    const ids = byName.get(key) ?? [];
+                    if (!ids.includes(id)) byName.set(key, [...ids, id]);
+                  };
+                  for (const g of groups) if (!isGenericGroupName(g.name)) addName(g.name, g.id);
+                  for (const o of groupOptions) addName(o.label, o.id);
+                  const bySku = new Map(variants.map((v) => [fold(v.sku), v.variantGroupId]));
 
                   const newTiers: WholesaleTier[] = [];
+                  const notFound: string[] = [];
+                  const ambiguous: string[] = [];
+                  let invalid = 0;
+                  let failed = 0;
+                  let updated = 0;
+                  // El mismo grupo y cantidad mínima solo puede tener un tramo: si ya está, se
+                  // actualiza su precio (volver a importar la planilla la deja al día).
+                  const existing = new Map(
+                    tiers
+                      .filter((t) => t.priceListId === wholesaleListId)
+                      .map((t) => [`${t.variantGroupId}|${t.minQty}`, t])
+                  );
 
                   for (const row of rows) {
-                    const rawName = String(row.group_name || "").trim();
-                    if (!rawName) continue;
-                    const key = rawName.toLowerCase();
-                    const group =
-                      groupsByName.get(key) ||
-                      groups.find(
-                        (g) => g.name.toLowerCase() === key
-                      );
-                    if (!group) {
-                      console.warn(
-                        "Grupo no encontrado para importación:",
-                        rawName
-                      );
+                    const rawName = row.group_name;
+                    const rawSku = row.sku;
+                    const ids = rawName ? byName.get(fold(rawName)) ?? [] : [];
+                    const groupId =
+                      (rawSku ? bySku.get(fold(rawSku)) : undefined) ??
+                      (ids.length === 1 ? ids[0] : undefined);
+                    if (!groupId) {
+                      (ids.length > 1 ? ambiguous : notFound).push(rawName || rawSku);
                       continue;
                     }
-                    const minQty = Number(row.minQty || 0);
-                    const unitPrice = Number(row.unitPrice || 0);
-                    if (!minQty || !unitPrice) continue;
+                    // "1.200" = mil doscientos, como en el importador de catálogo.
+                    const minQty = parseNumber(row.minQty) ?? NaN;
+                    const unitPrice = Math.round(parseNumber(row.unitPrice) ?? NaN);
+                    if (!Number.isInteger(minQty) || minQty < 1 || !(unitPrice > 0)) {
+                      invalid++;
+                      continue;
+                    }
 
-                    const created = await apiClient.createWholesaleTier({
-                      variantGroupId: group.id,
-                      priceListId: wholesaleListId,
-                      minQty,
-                      unitPrice,
-                    });
-                    newTiers.push(created);
+                    try {
+                      const key = `${groupId}|${minQty}`;
+                      const prev = existing.get(key);
+                      const saved = prev
+                        ? await apiClient.updateWholesaleTier(prev.id, { unitPrice })
+                        : await apiClient.createWholesaleTier({
+                            variantGroupId: groupId,
+                            priceListId: wholesaleListId,
+                            minQty,
+                            unitPrice,
+                          });
+                      existing.set(key, saved);
+                      newTiers.push(saved);
+                      if (prev) updated++;
+                    } catch (err) {
+                      console.error(err);
+                      failed++;
+                    }
                   }
 
-                  if (newTiers.length === 0) {
-                    toast.error(
-                      "No se creó ningún tramo. Revisa los datos del archivo."
-                    );
-                  } else {
+                  if (newTiers.length > 0) {
                     updateTiers((prev) => [...prev, ...newTiers]);
-                    toast.success(
-                      `Se importaron ${newTiers.length} tramo(s) mayoristas`
-                    );
+                  }
+                  const list = (names: string[]) =>
+                    names.slice(0, 3).join(", ") + (names.length > 3 ? ` y ${names.length - 3} más` : "");
+                  const problems = [
+                    notFound.length && `${notFound.length} sin producto base (${list(notFound)})`,
+                    ambiguous.length && `${ambiguous.length} con un nombre que calza con más de un producto base (${list(ambiguous)}): usa la columna sku`,
+                    invalid && `${invalid} sin cantidad (entera) o precio válidos`,
+                    failed && `${failed} que el servidor rechazó`,
+                  ].filter(Boolean);
+                  const done = `Se importaron ${newTiers.length} ${newTiers.length === 1 ? "tramo" : "tramos"} mayoristas${
+                    updated ? ` (${updated} ya existía${updated === 1 ? "" : "n"} y se les cambió el precio)` : ""
+                  }.`;
+                  if (newTiers.length === 0) {
+                    toast.error(`No se creó ningún tramo. ${problems.join(" · ") || "Revisa los datos del archivo."}`);
+                  } else if (problems.length) {
+                    toast.warning(`${done} Filas omitidas: ${problems.join(" · ")}.`, { duration: 12000 });
+                  } else {
+                    toast.success(done);
                   }
                 } catch (err) {
                   console.error(err);
