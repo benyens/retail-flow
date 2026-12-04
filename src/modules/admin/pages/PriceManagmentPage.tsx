@@ -22,10 +22,32 @@ import {
 } from "@/components/ui/select";
 import { Checkbox } from "@/components/ui/checkbox";
 import { toast } from "sonner";
-import type { VariantWithProduct, VariantPrice } from "@/types";
+import type { ProductCategory, VariantWithProduct, VariantPrice } from "@/types";
 import { formatCurrency } from "@/utils/format";
+import { isGenericGroupName } from "@/utils/variantGroups";
+import { useDebounce } from "@/hooks/use-debounce";
+
+/** Filas que se dibujan por tanda: con más de mil productos la tabla completa trababa el PC. */
+const ROW_BATCH = 150;
 
 type BulkOperation = "SET" | "PERCENT" | "ABSOLUTE";
+
+/**
+ * Buscador con su propio estado: avisa a la página solo cuando se deja de escribir, así cada
+ * tecla no vuelve a dibujar la tabla (en un PC lento cada letra se pegaba).
+ */
+function SearchBox({ onSearch }: { onSearch: (q: string) => void }) {
+  const [value, setValue] = useState("");
+  const debounced = useDebounce(value, 250);
+  useEffect(() => onSearch(debounced), [debounced, onSearch]);
+  return (
+    <Input
+      data-search-focus aria-label="Buscar por SKU, nombre, código de barras..." placeholder="Buscar por SKU, nombre, código de barras..."
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+    />
+  );
+}
 
 export default function PriceManagementPage() {
   const { selectedBranch, branches } = useApp();
@@ -33,6 +55,8 @@ export default function PriceManagementPage() {
   const [removingId, setRemovingId] = useState<string | null>(null);
   const [variants, setVariants] = useState<VariantWithProduct[]>([]);
   const [prices, setPrices] = useState<VariantPrice[]>([]);
+  // El producto trae el id de su categoría; el nombre sale de aquí.
+  const [categoryList, setCategoryList] = useState<ProductCategory[]>([]);
   const [loading, setLoading] = useState(true);
 
   // filtros
@@ -65,14 +89,16 @@ export default function PriceManagementPage() {
     const load = async () => {
       setLoading(true);
       try {
-        const [vs, ps, lists] = await Promise.all([
+        const [vs, ps, lists, cats] = await Promise.all([
           apiClient.getVariants(),
           apiClient.getVariantPrices(),
           apiClient.getPriceLists(),
+          apiClient.getProductCategories(),
         ]);
         setVariants(vs);
         setPrices(ps);
         setPriceLists(lists);
+        setCategoryList(cats);
         // Parte en la lista del local actual (Tecnología, Minimarket…).
         setPriceListId(branchPriceListId(selectedBranch, lists) ?? "");
       } catch (err) {
@@ -85,44 +111,46 @@ export default function PriceManagementPage() {
     load();
   }, []);
 
+  const categoryName = useMemo(
+    () => new Map(categoryList.map((c) => [c.id, c.name])),
+    [categoryList]
+  );
+  // Las categorías que tienen productos, por nombre (el filtro compara el id).
   const categories = useMemo(
     () =>
-      Array.from(
-        new Set(
-          variants
-            .map((v) => v.product.category)
-            .filter((c) => c && c.trim().length > 0)
-        )
-      ).sort(),
-    [variants]
+      Array.from(new Set(variants.map((v) => v.product.category).filter(Boolean)))
+        .map((id) => ({ id, name: categoryName.get(id) ?? id }))
+        .sort((a, b) => a.name.localeCompare(b.name, "es")),
+    [variants, categoryName]
   );
 
+  // Solo los grupos compartidos: los "Única" son de un solo producto (filtrar por uno = buscarlo).
   const groups = useMemo(
     () =>
       Array.from(
         new Set(
           variants
             .map((v) => v.variantGroup.name)
-            .filter((g) => g && g.trim().length > 0)
+            .filter((g) => g && g.trim().length > 0 && !isGenericGroupName(g))
         )
-      ).sort(),
+      ).sort((a, b) => a.localeCompare(b, "es")),
     [variants]
   );
 
-  const getPriceForVariant = (
-    variantId: string
-  ): VariantPrice | undefined =>
-    prices.find(
-      (p) =>
-        p.variantId === variantId &&
-        p.priceListId === priceListId
-    );
+  // Precio de cada producto en la lista elegida. Antes se buscaba con find en todos los precios
+  // por cada fila (productos × precios en cada tecla).
+  const priceOf = useMemo(() => {
+    const m = new Map<string, VariantPrice>();
+    for (const p of prices) if (p.priceListId === priceListId) m.set(p.variantId, p);
+    return m;
+  }, [prices, priceListId]);
+  const getPriceForVariant = (variantId: string): VariantPrice | undefined => priceOf.get(variantId);
 
   const filteredVariants = useMemo(() => {
     const q = search.toLowerCase();
     return variants.filter((v) => {
       if (availability !== "ALL") {
-        const priced = prices.some((p) => p.variantId === v.id && p.priceListId === priceListId);
+        const priced = priceOf.has(v.id);
         if (availability === "PRICED" ? !priced : priced) return false;
       }
       if (
@@ -143,7 +171,9 @@ export default function PriceManagementPage() {
         v.barcode?.toLowerCase().includes(q)
       );
     });
-  }, [variants, search, categoryFilter, groupFilter, availability, prices, priceListId]);
+  }, [variants, search, categoryFilter, groupFilter, availability, priceOf]);
+  const [shown, setShown] = useState(ROW_BATCH);
+  useEffect(() => setShown(ROW_BATCH), [search, categoryFilter, groupFilter, availability, priceListId]);
 
   const allSelectedOnPage =
     filteredVariants.length > 0 &&
@@ -320,11 +350,7 @@ export default function PriceManagementPage() {
               <label className="text-sm font-medium mb-1 block">
                 Buscar
               </label>
-              <Input
-                data-search-focus aria-label="Buscar por SKU, nombre, código de barras..." placeholder="Buscar por SKU, nombre, código de barras..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
+              <SearchBox onSearch={setSearch} />
             </div>
 
             <div>
@@ -341,8 +367,8 @@ export default function PriceManagementPage() {
                 <SelectContent>
                   <SelectItem value="ALL">Todas</SelectItem>
                   {categories.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {c}
+                    <SelectItem key={c.id} value={c.id}>
+                      {c.name}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -483,7 +509,7 @@ export default function PriceManagementPage() {
                   <tr>
                     <th className="px-3 py-2 w-10">
                       <Checkbox
-                        aria-label="Elegir todos los de esta página"
+                        aria-label={`Elegir los ${filteredVariants.length} productos que cumplen los filtros`}
                         checked={allSelectedOnPage}
                         onCheckedChange={toggleSelectAll}
                       />
@@ -506,7 +532,7 @@ export default function PriceManagementPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredVariants.map((v) => {
+                  {filteredVariants.slice(0, shown).map((v) => {
                     const price = getPriceForVariant(v.id);
                     const draft = rowDrafts[v.id];
                     const baseValue =
@@ -567,12 +593,14 @@ export default function PriceManagementPage() {
                               <> · CB: {v.barcode}</>
                             )}
                           </div>
-                          <div className="text-xs text-muted-foreground">
-                            Cat: {v.product.category}
-                          </div>
+                          {v.product.category && (
+                            <div className="text-xs text-muted-foreground">
+                              Cat: {categoryName.get(v.product.category) ?? v.product.category}
+                            </div>
+                          )}
                         </td>
                         <td className="px-3 py-2 align-top text-xs">
-                          {v.variantGroup.name}
+                          {isGenericGroupName(v.variantGroup.name) ? "—" : v.variantGroup.name}
                         </td>
                         <td className="px-3 py-2 align-top text-right font-mono">
                           {cost != null
@@ -637,6 +665,16 @@ export default function PriceManagementPage() {
                   })}
                 </tbody>
               </table>
+            )}
+            {!loading && filteredVariants.length > shown && (
+              <div className="p-3 space-y-2 text-center border-t">
+                <p className="text-xs text-muted-foreground">
+                  Mostrando {shown.toLocaleString("es-CL")} de {filteredVariants.length.toLocaleString("es-CL")}. Busca o filtra para ir directo a uno.
+                </p>
+                <Button variant="outline" size="sm" onClick={() => setShown((n) => n + ROW_BATCH)}>
+                  Mostrar {Math.min(ROW_BATCH, filteredVariants.length - shown).toLocaleString("es-CL")} más
+                </Button>
+              </div>
             )}
           </div>
         </CardContent>

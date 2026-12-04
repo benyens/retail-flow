@@ -389,7 +389,8 @@ export default function PurchaseEntryPage() {
       setLines([]);
     } catch (e) {
       console.error(e);
-      toast.error("Error al registrar la compra");
+      // El servidor explica por qué (por ejemplo, la factura ya está ingresada).
+      toast.error(e instanceof Error && e.message ? e.message : "Error al registrar la compra");
     } finally {
       savingRef.current = false;
       setSaving(false);

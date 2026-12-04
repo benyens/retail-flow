@@ -230,6 +230,22 @@ try {
   assert.equal(credit.pending, credit.total); assert.equal(credit.dueDate, ymd(-3)); checks += 2;   // 10 × 1000 + IVA = 11.900
   const later = await req(admin.token, 'POST', '/purchases', buy({ paid: false }), 201);            // sin fecha: 30 días
   assert.equal(later.dueDate, ymd(-10)); checks++;
+  // La misma factura (proveedor + número) no entra dos veces: ni repetida, ni con otras mayúsculas
+  // o espacios, ni con dos envíos simultáneos (doble clic). Otro proveedor sí puede usar el número.
+  const dupNumber = `${run}-DUP`;
+  await req(admin.token, 'POST', '/purchases', buy(undefined, dupNumber), 201);
+  const dup = await req(admin.token, 'POST', '/purchases', buy(undefined, ` ${dupNumber.toLowerCase()} `), 409);
+  assert.match(dup.message, /ya está ingresada/); checks++;
+  const twin = `${run}-TWIN`;
+  const twins = await Promise.all([0, 1].map(() => app.inject({ method: 'POST', url: '/api/v1/purchases',
+    headers: { authorization: `Bearer ${admin.token}` }, payload: buy(undefined, twin) })));
+  assert.deepEqual(twins.map((r) => r.statusCode).sort(), [201, 409]); checks++;
+  assert.equal(await app.prisma.purchaseInvoice.count({ where: { invoiceNumber: twin } }), 1); checks++;
+  const dupSupplier = await req(admin.token, 'POST', '/suppliers', { name: `${run} Otro con mismo número`, rut: `${run}-DN` }, 201);
+  await req(admin.token, 'POST', '/purchases', { ...buy(undefined, dupNumber), supplierId: dupSupplier.id }, 201);
+  const renamed = await req(admin.token, 'POST', '/purchases', buy(undefined, `${run}-REN`), 201);
+  await req(admin.token, 'PATCH', `/purchases/${renamed.id}`, { invoiceNumber: dupNumber }, 409);
+  await req(admin.token, 'PATCH', `/purchases/${renamed.id}`, { invoiceNumber: `${run}-REN2` });
   await req(mgrB.token, 'GET', `/payables?branchId=${A.id}`, undefined, 403);
   await req(mgrB.token, 'POST', `/purchases/${credit.id}/payments`, { amount: 100, method: 'TRANSFER' }, 403);
   const overdue = await req(mgrA.token, 'GET', `/payables?branchId=${A.id}&status=overdue`);
@@ -1094,6 +1110,7 @@ try {
     const tooMuch = await req(mgrB.token, 'POST', `/purchases/${inv.id}/credit-payments`, { amount: 10000 }, 409);
     assert.match(tooMuch.message, /saldo a favor con .* es \$475/); checks++;
     await req(mgrB.token, 'POST', `/purchases/${inv.id}/credit-payments`, { amount: -5 }, 422);
+    await req(mgrB.token, 'POST', `/purchases/${inv.id}/credit-payments`, { amount: 100.5 }, 422); // pesos enteros
     // Sin monto usa todo lo que alcance; sin saldo, 409.
     const cp2 = await req(mgrB.token, 'POST', `/purchases/${inv.id}/credit-payments`, {}, 201) as CreditPay;
     assert.deepEqual([cp2.applied, cp2.pending, await paidOf(inv.id)], [475, 20825, 2975]); checks++;
@@ -1156,7 +1173,7 @@ try {
     assert.deepEqual([catEdited.isActive, catEdited.description], [false, 'Temporada']); checks++;
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas, historial de stock, devoluciones a proveedor, saldo a favor y categorías del catálogo)`);
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas, historial de stock, devoluciones a proveedor, saldo a favor, categorías del catálogo y facturas duplicadas)`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

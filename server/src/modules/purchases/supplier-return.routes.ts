@@ -22,7 +22,11 @@ const createSchema = z.object({
 });
 
 const creditQuery = z.object({ branchId: z.string().min(1).optional(), supplierId: z.string().min(1).optional() });
-const creditPaySchema = z.object({ amount: z.number().positive("El monto tiene que ser mayor que cero").max(10_000_000_000).optional() });
+// Pesos enteros, como los demás pagos a proveedor: un monto con decimales dejaba la factura con
+// centavos pendientes que ningún pago (enteros) podía saldar.
+const creditPaySchema = z.object({
+  amount: z.number().int("El monto va en pesos enteros").positive("El monto tiene que ser mayor que cero").max(1_000_000_000).optional(),
+});
 
 /**
  * Devoluciones a proveedor y saldo a favor: solo ADMIN/MANAGER, en sus locales (AccessService

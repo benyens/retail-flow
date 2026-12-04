@@ -98,13 +98,32 @@ Además (funcional): la cuadratura de tarjetas no contaba los abonos de fiado co
 
 Evidencia: `test:security` 141 checks (413 con 300.000 elementos sin que suba la memoria, con 5001 elementos, 201 claves y 21 niveles; 3000 precios en bloque siguen llegando a su validación; 501 productos en una venta → 422; costo oculto al cajero y visible al encargado), `test:extras` 576 (abono con tarjeta en el cierre), `test:smoke`, `test:sessions` y `test:features`.
 
+## Pasada 2026-12-04 (lo nuevo desde el 30-nov y errores)
+
+Método: skills de revisión descargadas de fuentes reconocidas y usadas como guía: `security-review` y `find-bugs` de Sentry (getsentry/skills; diff c7915b6..HEAD, superficie de ataque, lista de chequeo por archivo y solo hallazgos de alta confianza) e `insecure-defaults` de Trail of Bits (sus patrones semilla de secretos con respaldo, credenciales, interruptores fail-open, criptografía débil, accesos permisivos y modo debug, aplicados sobre todo el repo). Las 8 rutas nuevas (devoluciones, saldo a favor, historial de stock) contra AccessService; esquemas `.partial()` con `.default()` tras zod 4; SQL crudo (todo en plantillas parametrizadas, sin `$queryRawUnsafe` ni `Prisma.raw`); semgrep 1.188 con las reglas públicas de JavaScript, TypeScript y secretos (262 archivos: solo avisos de estilo y el SVG de códigos de barra ya revisado, que lleva solo números); `npm audit` en ambos lados; secretos en los commits nuevos y archivos `.env` versionados (ninguno). Pruebas locales con 1.245 productos y la CPU 6 veces más lenta.
+
+Encontrado y corregido:
+
+- **Media (error) — facturas de compra duplicadas**: el mismo proveedor y número se podía ingresar dos veces (doble clic, dos personas), duplicando stock y deuda. Ahora 409 con mensaje, también al editar el número, y dos envíos simultáneos dejan una sola factura (probado). El ingreso muestra el motivo del servidor.
+- **Baja (error) — saldo a favor con decimales**: `POST /purchases/:id/credit-payments` aceptaba montos con decimales y dejaba centavos pendientes que ningún pago (en pesos enteros) podía saldar; una devolución contra esa factura además redondeaba hacia arriba y fallaba siempre. Ahora exige pesos enteros (422, probado) y la devolución redondea hacia abajo.
+- **Error — Precios mostraba ids como categorías**: el filtro y la columna "Cat:" usaban el id de la categoría (mismo origen que el error del Catálogo corregido el mismo día). Ahora nombres.
+- **Error — Precios se trababa con un catálogo grande**: 7,3 s y 1,7 s pegado al abrir, y cada letra del buscador se pegaba hasta 1,7 s. Ahora 1,9 s y ninguna pausa larga al escribir (mapa de precios, tabla por tandas, buscador que no redibuja la tabla).
+- **Dependencias**: react-router 7.18.3 → 7.18.7 (avisos de SSR, deserializador turbo-stream y meta refresh; la app es una SPA con `BrowserRouter` y no los alcanzaba).
+- Menor: el carrito del POS ya no muestra "Grupo: Única".
+
+Revisado sin hallazgos: permisos de las rutas nuevas (rol y local por AccessService o por el servicio; `/purchases/:id/credit-payments` cae en la regla de `/purchases/:id`), carreras en devoluciones y saldo a favor (UPDATE guardados, mismo orden de bloqueo devolución → factura), valores por defecto (en producción el seed exige credenciales propias y el JWT un secreto de 32+ caracteres; `render.yaml` fija `NODE_ENV=production`, genera `JWT_SECRET` y deja `SEED_ON_START=false`; las credenciales de ejemplo solo existen en el modo de prueba del frontend y en pruebas locales), `.partial()` de zod 4 (todos los esquemas de edición con `isActive` redefinido o sin valores por defecto), HTML inyectado (solo el SVG de códigos de barra y el estilo de gráficos, sin datos del usuario), enlaces de WhatsApp (host fijo `wa.me`).
+
+Quedan, sin efecto en la app publicada: avisos de `postcss-selector-parser` y `source-map-js` (herramientas de compilación sobre nuestros propios archivos) y de `zod` 3 en el frontend (no se importa en el código del navegador). Números sin tope en algunos esquemas (montos de caja, cantidades) terminan en un 500 por desborde de la base en vez de un 422: no corrompen datos.
+
+Evidencia: `test:extras` 744 checks (factura duplicada, envío doble simultáneo, otro proveedor con el mismo número, edición a un número tomado, saldo a favor con decimales), `test:smoke`, `test:security` (141), `test:sessions` y `test:features` (142); Playwright: Precios (categorías, filtro, guardar con Enter, Mostrar más) y POS, axe sin violaciones.
+
 ## Límites y próximos trabajos
 
 1. JWT permanece en localStorage; el token expira a las 12 horas. Desde 2026-10-05, logout revoca su hash SHA-256 en PostgreSQL y cada petición comprueba esa revocación, incluso entre instancias. Cada login tiene un identificador aleatorio independiente. El token se renueva solo hasta 7 días desde el login; cambiar o resetear la contraseña cierra todas las sesiones del usuario (`tokensValidAfter`). Cambios de rol, sucursal y desactivación sí se aplican en la siguiente petición.
 2. La auditoría de mantenedores se registra después de la operación (no en la misma transacción): si falla el registro, la operación queda hecha y el error va al log. Los precios masivos se auditan precio por precio. No hay retención inmutable ni protección frente a administradores directos de PostgreSQL.
 3. El limitador vive en memoria por proceso. Despliegues múltiples requieren almacenamiento compartido y configuración explícita del proxy. Configurar HTTPS, secretos únicos, CORS y cuentas reales antes de producción; el seed es para desarrollo.
 4. Reportes y facturas se paginan en el servidor; historial de ventas del POS, stock y auditoría aún cargan listas completas o de 100 en 100. Falta medir índices con datos reales a escala.
-5. El formulario evita doble guardado simultáneo en el cliente, pero la creación de compras no tiene todavía clave de idempotencia ni restricción comercial de factura duplicada por proveedor.
+5. El formulario evita doble guardado simultáneo en el cliente y, desde 2026-12-04, el servidor rechaza una factura del mismo proveedor y número (también con dos envíos simultáneos). Las demás creaciones (ventas, gastos, pagos) no tienen clave de idempotencia.
 6. La protección de borradores cubre enlaces, atajos y salida de página; falta cubrir el botón Atrás interno del navegador y verificar exhaustivamente accesibilidad y todos los flujos solo con teclado.
 7. DTE continúa simulado con INTERNAL_STUB. No se conecta al SII.
 8. Las páginas secundarias ya se cargan por ruta; el bundle principal (POS, ~500 kB sin comprimir) aún podría dividirse más.

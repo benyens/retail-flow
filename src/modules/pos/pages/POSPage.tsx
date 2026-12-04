@@ -30,6 +30,7 @@ import {
   Tag,
 } from "lucide-react";
 import { formatCurrency, formatDateTime } from "@/utils/format";
+import { isGenericGroupName } from "@/utils/variantGroups";
 import CashCounter from "@/components/CashCounter";
 import { takePendingQuote } from "@/utils/quotes";
 import { cartPromotions, promotionsFor } from "@/utils/promotions";
@@ -1413,9 +1414,12 @@ export default function POSPage() {
                         <div className="text-xs text-muted-foreground font-mono truncate">
                           {l.variant.sku}
                         </div>
-                        <div className="text-xs text-muted-foreground truncate">
-                          Grupo: {l.variant.variantGroup?.name}
-                        </div>
+                        {/* Solo los grupos mayoristas compartidos: "Única" es el de un producto solo. */}
+                        {l.variant.variantGroup?.name && !isGenericGroupName(l.variant.variantGroup.name) && (
+                          <div className="text-xs text-muted-foreground truncate">
+                            Grupo: {l.variant.variantGroup.name}
+                          </div>
+                        )}
                         <div className="text-xs flex items-center gap-1">
                           {l.priceSource === "WHOLESALE" ? (
                             <span className="text-primary font-semibold">

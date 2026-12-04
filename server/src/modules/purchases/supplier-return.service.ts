@@ -178,7 +178,8 @@ export class SupplierReturnService {
       let applied = 0, paymentId: string | null = null;
       if (invoice) {
         const [row] = await tx.$queryRaw<{ pending: Prisma.Decimal }[]>`SELECT total - "paidAmount" AS pending FROM purchase_invoices WHERE id = ${invoice.id}`;
-        applied = Math.min(total, Math.max(0, Math.round(Number(row?.pending ?? 0))));
+        // Hacia abajo: redondear hacia arriba un saldo con centavos haría fallar el UPDATE guardado.
+        applied = Math.min(total, Math.max(0, Math.floor(Number(row?.pending ?? 0))));
         if (applied > 0) {
           const upd = await tx.$executeRaw`
             UPDATE purchase_invoices SET "paidAmount" = "paidAmount" + ${applied}::numeric, "updatedAt" = NOW()

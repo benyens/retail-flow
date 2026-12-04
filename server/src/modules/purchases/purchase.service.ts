@@ -89,12 +89,23 @@ export class PurchaseService {
     const total = subtotal + tax;
 
     return this.prisma.$transaction(async (tx) => {
+      // La misma factura (proveedor + número) no se ingresa dos veces: el stock y la deuda
+      // quedarían al doble (doble clic, o dos personas ingresando la misma). El bloqueo consultivo
+      // hace que dos ingresos simultáneos de esa factura se revisen uno después del otro.
+      const number = invoiceNumber.trim();
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`purchase|${supplierId}|${number.toLowerCase()}`}))`;
+      const duplicate = await tx.purchaseInvoice.findFirst({
+        where: { supplierId, invoiceNumber: { equals: number, mode: "insensitive" } }, select: { invoiceDate: true },
+      });
+      if (duplicate) {
+        throw new PurchaseConflictError(`La factura N° ${number} de este proveedor ya está ingresada (fecha ${duplicate.invoiceDate.toISOString().slice(0, 10)}). Si es otra, revisa el número.`);
+      }
       const paid = payment.paid !== false;
       // A crédito sin fecha: 30 días desde la factura.
       const due = paid ? null : new Date(payment.dueDate ? `${payment.dueDate}T00:00:00Z` : new Date(invoiceDate).getTime() + 30 * 86_400_000);
       const invoice = await tx.purchaseInvoice.create({
         data: {
-          branchId, supplierId, invoiceNumber, invoiceDate: new Date(invoiceDate), notes, subtotal, tax, total, createdBy,
+          branchId, supplierId, invoiceNumber: number, invoiceDate: new Date(invoiceDate), notes, subtotal, tax, total, createdBy,
           dueDate: due, paidAmount: paid ? total : 0,
           payments: paid ? { create: [{ amount: total, method: payment.method ?? "OTHER", paidAt: new Date(invoiceDate), notes: "Pagada al registrar", createdBy }] } : undefined,
           lines: { create: lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity, unitCost: l.unitCost, subtotal: Math.round(l.quantity * l.unitCost) })) },
@@ -154,7 +165,16 @@ export class PurchaseService {
     const invoice = await tx.purchaseInvoice.findUniqueOrThrow({ where: { id } });
     if (invoice.status !== "DRAFT") throw new PurchaseConflictError("Solo se puede editar una factura en estado DRAFT");
     const data: Record<string, unknown> = {};
-    if (patch.invoiceNumber !== undefined) data.invoiceNumber = patch.invoiceNumber;
+    if (patch.invoiceNumber !== undefined) {
+      const number = String(patch.invoiceNumber).trim();
+      if (!number) throw new PurchaseConflictError("El número de factura no puede quedar vacío");
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`purchase|${invoice.supplierId}|${number.toLowerCase()}`}))`;
+      const duplicate = await tx.purchaseInvoice.findFirst({
+        where: { supplierId: invoice.supplierId, invoiceNumber: { equals: number, mode: "insensitive" }, id: { not: id } }, select: { id: true },
+      });
+      if (duplicate) throw new PurchaseConflictError(`Ya hay otra factura N° ${number} de este proveedor`);
+      data.invoiceNumber = number;
+    }
     if (patch.invoiceDate !== undefined) data.invoiceDate = new Date(patch.invoiceDate as string);
     if (patch.notes !== undefined) data.notes = patch.notes;
     const updated = await tx.purchaseInvoice.update({ where: { id }, data });
