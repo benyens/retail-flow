@@ -359,25 +359,106 @@ model Employee {
   rut      String  @unique
   position String
   isActive Boolean @default(true)
+  /// Sueldo base mensual bruto. Solo lo ven y cambian los ADMIN (null = sin definir).
+  baseSalary  Decimal?  @db.Decimal(12, 2)
+  /// Colación y movilización del mes (no imponible), proporcional a los días trabajados.
+  allowances  Decimal?  @db.Decimal(12, 2)
+  /// Horas semanales del contrato: dan el valor de los minutos de atraso.
+  weeklyHours Int       @default(42)
+  hireDate    DateTime? @db.Date
 
-  advances EmployeeAdvance[]
+  advances     EmployeeAdvance[]
+  absences     EmployeeAbsence[]
+  payrollItems EmployeePayrollItem[]
 
   @@map("employees")
 }
 
+/// Anticipo o bono entregado a un empleado. Los de caja nacen de un movimiento de caja
+/// (cashSessionId y cashMovementId); los demás (transferencia u otro) se anotan aparte.
 model EmployeeAdvance {
-  id             String   @id @default(cuid())
+  id             String    @id @default(cuid())
   employeeId     String
-  cashSessionId  String
-  cashMovementId String   @unique
+  cashSessionId  String?
+  cashMovementId String?   @unique
+  /// ADVANCE | BONUS
   type           String
-  amount         Decimal  @db.Decimal(12, 2)
+  /// CASH | TRANSFER | OTHER
+  method         String    @default("CASH")
+  amount         Decimal   @db.Decimal(12, 2)
   reason         String
-  createdAt      DateTime @default(now())
+  /// Día de la entrega (en Chile): decide el mes de la liquidación en que se descuenta.
+  paidAt         DateTime  @db.Date
+  createdBy      String?
+  /// Anulado: no cuenta. Uno de caja se anula devolviendo la plata a una caja abierta.
+  voidedAt       DateTime?
+  voidedBy       String?
+  createdAt      DateTime  @default(now())
 
   employee Employee @relation(fields: [employeeId], references: [id])
 
+  @@index([employeeId, paidAt])
   @@map("employee_advances")
+}
+
+enum AbsenceType {
+  /// Falta sin justificar: se descuenta.
+  UNJUSTIFIED
+  /// Licencia médica: justificada, pero esos días no los paga el empleador (subsidio).
+  SICK_LEAVE
+  /// Permiso con goce de sueldo: no se descuenta.
+  PAID_LEAVE
+  /// Permiso sin goce de sueldo: se descuenta.
+  UNPAID_LEAVE
+  /// Vacaciones: no se descuentan.
+  VACATION
+  /// Atraso: se descuentan los minutos.
+  LATE
+}
+
+/// Lo que no fue un día normal de trabajo (la asistencia se anota por excepción).
+model EmployeeAbsence {
+  id         String      @id @default(cuid())
+  employeeId String
+  type       AbsenceType
+  startDate  DateTime    @db.Date
+  endDate    DateTime    @db.Date
+  /// Días que cuenta (permite medios días). En atrasos, 0.
+  days       Decimal     @db.Decimal(5, 1)
+  /// Minutos de atraso (solo LATE).
+  minutes    Int         @default(0)
+  /// Motivo o justificación.
+  note       String?
+  /// N° de licencia u otro respaldo.
+  document   String?
+  createdBy  String
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, startDate])
+  @@map("employee_absences")
+}
+
+/// Haber o descuento puesto a mano en la pre-liquidación de un mes (bono por metas,
+/// compra de mercadería, etc.). Solo ADMIN.
+model EmployeePayrollItem {
+  id         String   @id @default(cuid())
+  employeeId String
+  /// AAAA-MM
+  month      String
+  /// EARNING | DEDUCTION
+  kind       String
+  concept    String
+  amount     Decimal  @db.Decimal(12, 2)
+  createdBy  String
+  createdAt  DateTime @default(now())
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, month])
+  @@map("employee_payroll_items")
 }
 
 model Customer {

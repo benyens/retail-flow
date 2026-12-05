@@ -93,6 +93,19 @@ export class AccessService {
       const resource = await this.prisma.inventoryMovement.findUnique({ where: { id: params.movementId } });
       if (!resource || !allowed(resource.branchId)) return false;
     }
+    // Personal: faltas, anticipos y ajustes de la pre-liquidación, por el local del empleado.
+    if (route.startsWith('/api/v1/employee-absences/:id')) {
+      const resource = await this.prisma.employeeAbsence.findUnique({ where: { id }, select: { employee: { select: { branchId: true } } } });
+      if (!resource || !allowed(resource.employee.branchId)) return false;
+    }
+    if (route.startsWith('/api/v1/employee-advances/:id')) {
+      const resource = await this.prisma.employeeAdvance.findUnique({ where: { id }, select: { employee: { select: { branchId: true } } } });
+      if (!resource || !allowed(resource.employee.branchId)) return false;
+    }
+    if (route.startsWith('/api/v1/payroll-items/:id')) {
+      const resource = await this.prisma.employeePayrollItem.findUnique({ where: { id }, select: { employee: { select: { branchId: true } } } });
+      if (!resource || !allowed(resource.employee.branchId)) return false;
+    }
     if (route.startsWith('/api/v1/employees/:id') || body.employeeId !== undefined) {
       const employeeId = body.employeeId ?? id;
       if (typeof employeeId !== 'string') return false;

@@ -1,5 +1,5 @@
 import { AuditService } from "../reports/audit.service.js";
-import { chileDayStart } from "../reports/report.service.js";
+import { chileDay, chileDayStart } from "../reports/report.service.js";
 import type { Prisma, PrismaClient } from "@prisma/client";
 
 /** Billetes y monedas chilenos en circulación (el efectivo se redondea a $10). */
@@ -226,10 +226,15 @@ export class CashService {
       });
 
       if ((concept === "ADVANCE_EMPLOYEE" || concept === "BONUS_AGUINALDO") && employeeId) {
+        const employee = await tx.employee.findUnique({ where: { id: employeeId }, select: { isActive: true, name: true } });
+        if (!employee) throw new CashConflictError("El empleado no existe");
+        if (!employee.isActive) throw new CashConflictError(`${employee.name} está inactivo`);
+        // El día de la entrega en Chile decide el mes de la liquidación en que se descuenta.
         await tx.employeeAdvance.create({
           data: {
-            employeeId, cashSessionId: sessionId, cashMovementId: movement.id,
+            employeeId, cashSessionId: sessionId, cashMovementId: movement.id, method: "CASH",
             type: concept === "ADVANCE_EMPLOYEE" ? "ADVANCE" : "BONUS", amount, reason,
+            paidAt: new Date(`${chileDay(new Date())}T00:00:00Z`), createdBy: authorizedBy,
           },
         });
       }

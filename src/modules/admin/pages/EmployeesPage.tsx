@@ -1,111 +1,62 @@
-import { useEffect, useState } from "react";
+import { useSearchParams } from "react-router-dom";
+import { useQuery } from "@tanstack/react-query";
+import { Users } from "lucide-react";
 import { apiClient } from "@/api";
 import { useApp } from "@/state/AppContext";
-import { Employee } from "@/types";
-import { toast } from "sonner";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Button } from "@/components/ui/button";
-import { Label } from "@/components/ui/label";
-import { Switch } from "@/components/ui/switch";
-import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from "@/components/ui/dialog";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Badge } from "@/components/ui/badge";
-import { Users, Plus, Edit2 } from "lucide-react";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { localDay } from "@/components/ui/data-tools";
+import { TeamTab } from "./personal/TeamTab";
+import { AttendanceTab } from "./personal/AttendanceTab";
+import { AdvancesTab } from "./personal/AdvancesTab";
+import { PayrollTab } from "./personal/PayrollTab";
+import { MonthPicker } from "./personal/shared";
 
-const emptyForm = { name: "", rut: "", position: "", isActive: true };
+const TABS = ["equipo", "asistencia", "anticipos", "liquidaciones"] as const;
+type Tab = (typeof TABS)[number];
 
+/**
+ * Personal del local: equipo, asistencia por excepción (faltas, licencias, permisos, vacaciones,
+ * atrasos), anticipos y bonos, y la pre-liquidación del mes (solo administradores).
+ */
 export default function EmployeesPage() {
-  const { selectedBranch } = useApp();
-  const [employees, setEmployees] = useState<Employee[]>([]);
-  const [isLoading, setIsLoading] = useState(false);
-  const [dialogOpen, setDialogOpen] = useState(false);
-  const [editing, setEditing] = useState<Employee | null>(null);
-  const [form, setForm] = useState(emptyForm);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const { selectedBranch, auth } = useApp();
+  const isAdmin = auth.user?.role === "ADMIN";
+  const [params, setParams] = useSearchParams();
+  const requested = params.get("tab") as Tab | null;
+  const tab: Tab = requested && TABS.includes(requested) && (requested !== "liquidaciones" || isAdmin) ? requested : "equipo";
+  const month = /^\d{4}-(0[1-9]|1[0-2])$/.test(params.get("mes") ?? "") ? params.get("mes")! : localDay().slice(0, 7);
+  const set = (next: { tab?: Tab; mes?: string }) => {
+    const p = new URLSearchParams(params);
+    if (next.tab) p.set("tab", next.tab);
+    if (next.mes) p.set("mes", next.mes);
+    setParams(p, { replace: true });
+  };
+  const branchId = selectedBranch?.id ?? "";
+  const employees = useQuery({ queryKey: ["employees", branchId], queryFn: () => apiClient.getEmployees(branchId), enabled: !!branchId });
 
-  async function load() {
-    if (!selectedBranch) return;
-    setIsLoading(true);
-    try { setEmployees(await apiClient.getEmployees(selectedBranch.id)); }
-    catch (err) { toast.error(err instanceof Error ? err.message : "Error al cargar empleados"); }
-    finally { setIsLoading(false); }
-  }
-
-  useEffect(() => { load(); }, [selectedBranch]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  function openCreate() { setEditing(null); setForm(emptyForm); setDialogOpen(true); }
-  function openEdit(employee: Employee) {
-    setEditing(employee);
-    setForm({ name: employee.name, rut: employee.rut, position: employee.position, isActive: employee.isActive });
-    setDialogOpen(true);
-  }
-
-  async function handleSubmit() {
-    if (!selectedBranch) return;
-    if (!form.name.trim() || !form.rut.trim() || !form.position.trim()) { toast.error("Nombre, RUT y cargo son obligatorios"); return; }
-    setIsSubmitting(true);
-    try {
-      if (editing) { await apiClient.updateEmployee(editing.id, form); toast.success("Empleado actualizado"); }
-      else { await apiClient.createEmployee({ branchId: selectedBranch.id, ...form }); toast.success("Empleado creado"); }
-      setDialogOpen(false);
-      await load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Error al guardar el empleado");
-    } finally {
-      setIsSubmitting(false);
-    }
-  }
-
-  if (!selectedBranch) return <div className="p-8 text-muted-foreground">Selecciona una sucursal para ver empleados.</div>;
+  if (!selectedBranch) return <div className="p-8 text-muted-foreground">Elige un local para ver su personal.</div>;
 
   return (
-    <div className="p-4 md:p-8 space-y-6">
-      <div className="flex items-center justify-between">
+    <div className="p-4 md:p-6 lg:p-8 space-y-5">
+      <header className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold flex items-center gap-2"><Users className="h-6 w-6" />Empleados</h1>
+          <h1 className="text-2xl font-bold flex items-center gap-2"><Users className="h-6 w-6" aria-hidden="true" />Personal</h1>
           <p className="text-muted-foreground">{selectedBranch.name}</p>
         </div>
-        <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>
-          <DialogTrigger asChild><Button onClick={openCreate}><Plus className="h-4 w-4 mr-1" />Nuevo empleado</Button></DialogTrigger>
-          <DialogContent>
-            <DialogHeader>
-              <DialogTitle>{editing ? "Editar empleado" : "Nuevo empleado"}</DialogTitle>
-              <DialogDescription>Los anticipos y bonos se registran desde Movimientos de Caja, no acá.</DialogDescription>
-            </DialogHeader>
-            <div className="space-y-4">
-              <div className="space-y-1"><Label htmlFor="emp-name">Nombre</Label><Input id="emp-name" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-              <div className="space-y-1"><Label htmlFor="emp-rut">RUT</Label><Input id="emp-rut" value={form.rut} onChange={(e) => setForm({ ...form, rut: e.target.value })} /></div>
-              <div className="space-y-1"><Label htmlFor="emp-position">Cargo</Label><Input id="emp-position" value={form.position} onChange={(e) => setForm({ ...form, position: e.target.value })} placeholder="ej: Vendedor, Cajero, Bodeguero…" /></div>
-              <div className="flex items-center gap-2"><Switch id="emp-active" checked={form.isActive} onCheckedChange={(checked) => setForm({ ...form, isActive: checked })} /><Label htmlFor="emp-active">Activo</Label></div>
-            </div>
-            <DialogFooter>
-              <Button variant="outline" onClick={() => setDialogOpen(false)} disabled={isSubmitting}>Cancelar</Button>
-              <Button onClick={handleSubmit} disabled={isSubmitting}>{isSubmitting ? "Guardando…" : "Guardar"}</Button>
-            </DialogFooter>
-          </DialogContent>
-        </Dialog>
-      </div>
-      <Card className="border-0 shadow-none md:border md:shadow-sm bg-transparent md:bg-card">
-        <CardContent className="p-0">
-          <Table className="table-cards">
-            <TableHeader><TableRow><TableHead>Nombre</TableHead><TableHead>RUT</TableHead><TableHead>Cargo</TableHead><TableHead>Estado</TableHead><TableHead className="w-16"><span className="sr-only">Acciones</span></TableHead></TableRow></TableHeader>
-            <TableBody>
-              {isLoading && <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">Cargando…</TableCell></TableRow>}
-              {!isLoading && employees.length === 0 && <TableRow><TableCell colSpan={5} className="text-center text-muted-foreground py-8">Sin empleados registrados.</TableCell></TableRow>}
-              {employees.map((emp) => (
-                <TableRow key={emp.id}>
-                  <TableCell data-label="Nombre" className="font-medium">{emp.name}</TableCell>
-                  <TableCell data-label="RUT" className="text-muted-foreground">{emp.rut}</TableCell>
-                  <TableCell data-label="Cargo">{emp.position}</TableCell>
-                  <TableCell data-label="Estado"><Badge variant={emp.isActive ? "default" : "secondary"}>{emp.isActive ? "Activo" : "Inactivo"}</Badge></TableCell>
-                  <TableCell data-label=""><Button variant="ghost" size="sm" onClick={() => openEdit(emp)} aria-label={`Editar a ${emp.name}`}><Edit2 className="h-4 w-4" aria-hidden="true" /><span className="md:sr-only ml-1">Editar</span></Button></TableCell>
-                </TableRow>
-              ))}
-            </TableBody>
-          </Table>
-        </CardContent>
-      </Card>
+        {tab !== "equipo" && <MonthPicker month={month} onChange={(mes) => set({ mes })} />}
+      </header>
+      <Tabs value={tab} onValueChange={(v) => set({ tab: v as Tab })}>
+        <TabsList className="flex-wrap h-auto">
+          <TabsTrigger value="equipo">Equipo</TabsTrigger>
+          <TabsTrigger value="asistencia">Asistencia</TabsTrigger>
+          <TabsTrigger value="anticipos">Anticipos y bonos</TabsTrigger>
+          {isAdmin && <TabsTrigger value="liquidaciones">Liquidaciones</TabsTrigger>}
+        </TabsList>
+        <TabsContent value="equipo" className="mt-4"><TeamTab branchId={branchId} isAdmin={isAdmin} /></TabsContent>
+        <TabsContent value="asistencia" className="mt-4"><AttendanceTab branchId={branchId} month={month} employees={employees.data ?? []} /></TabsContent>
+        <TabsContent value="anticipos" className="mt-4"><AdvancesTab branchId={branchId} month={month} employees={employees.data ?? []} /></TabsContent>
+        {isAdmin && <TabsContent value="liquidaciones" className="mt-4"><PayrollTab branchId={branchId} month={month} /></TabsContent>}
+      </Tabs>
     </div>
   );
 }

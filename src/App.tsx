@@ -29,6 +29,8 @@ const ReceiptPage = lazy(() => import("@/pages/ReceiptPage"));
 const CashClosePrintPage = lazy(() => import("@/pages/CashClosePrintPage"));
 const QuotePrintPage = lazy(() => import("@/pages/QuotePrintPage"));
 const SupplierReturnPrintPage = lazy(() => import("@/pages/SupplierReturnPrintPage"));
+const PayrollPrintPage = lazy(() => import("@/pages/PayrollPrintPage"));
+const AdvanceReceiptPrintPage = lazy(() => import("@/pages/AdvanceReceiptPrintPage"));
 const SupplierReturnsPage = lazy(() => import("@/modules/purchases/pages/SupplierReturnsPage"));
 const WarrantyPrintPage = lazy(() => import("@/pages/WarrantyPrintPage"));
 const DaySummaryPrintPage = lazy(() => import("@/pages/DaySummaryPrintPage"));
@@ -104,6 +106,20 @@ function AppRoutes() {
         <ProtectedRoute>
           <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
             <SupplierReturnPrintPage />
+          </Suspense>
+        </ProtectedRoute>
+      } />
+      <Route path="/liquidacion/imprimir" element={
+        <ProtectedRoute>
+          <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
+            <PayrollPrintPage />
+          </Suspense>
+        </ProtectedRoute>
+      } />
+      <Route path="/anticipo/:id/imprimir" element={
+        <ProtectedRoute>
+          <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
+            <AdvanceReceiptPrintPage />
           </Suspense>
         </ProtectedRoute>
       } />

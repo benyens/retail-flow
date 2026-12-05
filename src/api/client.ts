@@ -26,6 +26,12 @@ import type {
   PurchaseLine,
   Employee,
   EmployeeAdvance,
+  EmployeeAdvanceInput,
+  EmployeeAdvanceReceipt,
+  EmployeeAbsence,
+  EmployeeAbsenceInput,
+  PayrollItem,
+  PayrollMonth,
   User,
   AuditLog,
   DailySalesReport,
@@ -332,6 +338,23 @@ export interface ApiClient {
   createEmployee(employee: Omit<Employee, 'id'>): Promise<Employee>;
   updateEmployee(id: string, employee: Partial<Employee>): Promise<Employee>;
   getEmployeeAdvances(employeeId: string): Promise<EmployeeAdvance[]>;
+  /** Asistencia por excepción de los empleados de un local entre dos días (ADMIN/MANAGER). */
+  getEmployeeAbsences(filters: { branchId: string; from: string; to: string; employeeId?: string }): Promise<EmployeeAbsence[]>;
+  createEmployeeAbsence(employeeId: string, input: EmployeeAbsenceInput): Promise<EmployeeAbsence>;
+  /** Corregir o justificar (por ejemplo, pasar una falta sin justificar a licencia médica). */
+  updateEmployeeAbsence(id: string, input: Partial<EmployeeAbsenceInput>): Promise<EmployeeAbsence>;
+  deleteEmployeeAbsence(id: string): Promise<void>;
+  /** Anticipos y bonos de los empleados de un local en un mes (de la caja y los anotados aparte). */
+  listEmployeeAdvances(filters: { branchId: string; month: string }): Promise<EmployeeAdvance[]>;
+  /** Anticipo o bono que no salió de la caja (transferencia u otro). */
+  createEmployeeAdvance(employeeId: string, input: EmployeeAdvanceInput): Promise<EmployeeAdvance>;
+  getEmployeeAdvanceReceipt(id: string): Promise<EmployeeAdvanceReceipt>;
+  /** Anula un anticipo. Si salió de la caja, la plata vuelve a la caja abierta propia (`sessionId`). */
+  voidEmployeeAdvance(id: string, input: { sessionId?: string }): Promise<EmployeeAdvance>;
+  /** Pre-liquidación del mes de los empleados de un local (solo ADMIN). */
+  getPayroll(filters: { branchId: string; month: string }): Promise<PayrollMonth>;
+  createPayrollItem(employeeId: string, input: Omit<PayrollItem, 'id' | 'employeeId' | 'createdAt'>): Promise<PayrollItem>;
+  deletePayrollItem(id: string): Promise<void>;
   
   // Users
   getUsers(): Promise<User[]>;

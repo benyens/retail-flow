@@ -9,6 +9,10 @@ import {
 } from './mockData';
 import { generateId } from '@/utils/format';
 import type {
+  EmployeeAbsence,
+  EmployeeAdvanceReceipt,
+  PayrollItem,
+  PayrollMonth,
   LoginCredentials,
   LoginResponse,
   Branch,
@@ -379,8 +383,10 @@ export class MockApiClient implements ApiClient {
         cashSessionId: sessionId,
         cashMovementId: movement.id,
         type: concept === 'ADVANCE_EMPLOYEE' ? 'ADVANCE' : 'BONUS',
+        method: 'CASH',
         amount,
         reason,
+        paidAt: new Date().toISOString().slice(0, 10),
         createdAt: new Date().toISOString(),
       };
       mockState.employeeAdvances.push(advance);
@@ -1665,6 +1671,22 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
     await delay(200);
     return mockState.employeeAdvances.filter(a => a.employeeId === employeeId);
   }
+
+  // Personal (asistencia, anticipos fuera de caja y pre-liquidación): solo con el servidor.
+  async getEmployeeAbsences(): Promise<EmployeeAbsence[]> { return []; }
+  async createEmployeeAbsence(): Promise<EmployeeAbsence> { throw new Error('No disponible en el modo de prueba'); }
+  async updateEmployeeAbsence(): Promise<EmployeeAbsence> { throw new Error('No disponible en el modo de prueba'); }
+  async deleteEmployeeAbsence(): Promise<void> { throw new Error('No disponible en el modo de prueba'); }
+  async listEmployeeAdvances(filters: { branchId: string; month: string }): Promise<EmployeeAdvance[]> {
+    const ids = new Set(mockState.employees.filter(e => e.branchId === filters.branchId).map(e => e.id));
+    return mockState.employeeAdvances.filter(a => ids.has(a.employeeId) && a.paidAt.startsWith(filters.month));
+  }
+  async createEmployeeAdvance(): Promise<EmployeeAdvance> { throw new Error('No disponible en el modo de prueba'); }
+  async getEmployeeAdvanceReceipt(): Promise<EmployeeAdvanceReceipt> { throw new Error('No disponible en el modo de prueba'); }
+  async voidEmployeeAdvance(): Promise<EmployeeAdvance> { throw new Error('No disponible en el modo de prueba'); }
+  async getPayroll(): Promise<PayrollMonth> { throw new Error('No disponible en el modo de prueba'); }
+  async createPayrollItem(): Promise<PayrollItem> { throw new Error('No disponible en el modo de prueba'); }
+  async deletePayrollItem(): Promise<void> { throw new Error('No disponible en el modo de prueba'); }
 
   // ============ Users ============
   async getUsers(): Promise<User[]> {

@@ -117,6 +117,22 @@ Quedan, sin efecto en la app publicada: avisos de `postcss-selector-parser` y `s
 
 Evidencia: `test:extras` 744 checks (factura duplicada, envío doble simultáneo, otro proveedor con el mismo número, edición a un número tomado, saldo a favor con decimales), `test:smoke`, `test:security` (141), `test:sessions` y `test:features` (142); Playwright: Precios (categorías, filtro, guardar con Enter, Mostrar más) y POS, axe sin violaciones.
 
+## Pasada 2026-12-05 (personal y pre-liquidación)
+
+Rutas nuevas y quién puede usarlas (las que traen un local o un id pasan por AccessService con el local del empleado):
+
+| Ruta | Quién |
+|---|---|
+| `GET /employees` | cualquier usuario del local (la caja elige a quién entrega un anticipo); `baseSalary` y `allowances` solo vienen para ADMIN |
+| `POST /employees`, `PATCH /employees/:id` | ADMIN/MANAGER; con sueldo o colación y sin ser ADMIN, 403 |
+| `/employees/:id/absences`, `/employee-absences[/:id]` | ADMIN/MANAGER del local |
+| `/employees/:id/advances`, `/employee-advances[/:id][/void]` | ADMIN/MANAGER del local; anular uno de caja exige una caja abierta propia en el local del empleado |
+| `GET /payroll`, `POST /employees/:id/payroll-items`, `DELETE /payroll-items/:id` | solo ADMIN |
+
+Revisado: un encargado no ve sueldos por ninguna vía (lista de empleados, pre-liquidación y respaldo, que es solo ADMIN); un encargado de otro local recibe 403 en las rutas con id; dos faltas simultáneas del mismo empleado y fechas dejan una (bloqueo por empleado); anular dos veces da 409 y la plata de un anticipo de caja vuelve como ingreso a la caja, con `expectedCash` sumado en la misma transacción; montos en pesos enteros con tope, días y minutos con tope, sin anticipos con fecha futura; la caja exige trabajador activo y egreso para anticipos y bonos. CHECKs en la base para días y minutos de las ausencias, horas semanales, el mes de los ítems y que un anticipo en efectivo tenga su movimiento de caja.
+
+Evidencia: `test:extras` 830 checks (permisos de sueldo, validaciones, 403 entre locales, falta doble simultánea, anticipos de caja y por transferencia, anulación con devolución a la caja, vale, pre-liquidación con faltas, atraso, ingreso a mitad de mes, licencia del mes completo y correcciones), `test:smoke`, `test:security` (141), `test:sessions` y `test:features` (142); Playwright con administrador y encargado, escritorio y celular, axe sin violaciones en 11 pantallas.
+
 ## Límites y próximos trabajos
 
 1. JWT permanece en localStorage; el token expira a las 12 horas. Desde 2026-10-05, logout revoca su hash SHA-256 en PostgreSQL y cada petición comprueba esa revocación, incluso entre instancias. Cada login tiene un identificador aleatorio independiente. El token se renueva solo hasta 7 días desde el login; cambiar o resetear la contraseña cierra todas las sesiones del usuario (`tokensValidAfter`). Cambios de rol, sucursal y desactivación sí se aplican en la siguiente petición.

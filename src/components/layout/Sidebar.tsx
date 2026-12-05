@@ -120,7 +120,7 @@ const NAV: NavGroup[] = [
     managers: true,
     items: [
       { to: '/admin/clientes', icon: HandCoins, label: 'Clientes y fiado' },
-      { to: '/admin/employees', icon: Users, label: 'Empleados' },
+      { to: '/admin/employees', icon: Users, label: 'Personal y sueldos' },
     ],
   },
   {

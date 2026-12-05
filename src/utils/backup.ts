@@ -20,6 +20,9 @@ export const BACKUP_SHEETS: { name: string; description: string; full?: boolean 
   { name: 'Fiado', description: 'Compras fiadas, abonos y ajustes de las cuentas de clientes' },
   { name: 'Mermas', description: 'Bajas por vencidos, dañados, robos y consumo interno, con su valor a costo' },
   { name: 'Devoluciones a proveedor', description: 'Productos devueltos a proveedores, con factura, nota de crédito y costo' },
+  { name: 'Personal', description: 'Empleados de los locales con cargo, ingreso y sueldo base', full: true },
+  { name: 'Asistencia', description: 'Faltas, licencias, permisos, vacaciones y atrasos anotados' },
+  { name: 'Anticipos y bonos', description: 'Lo entregado a cada empleado, de la caja o por transferencia' },
 ];
 
 const FORMATS: Partial<Record<BackupColumnKind, string>> = {

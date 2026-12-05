@@ -30,6 +30,12 @@ const createMovementSchema = z.object({
   amount: z.number().finite().positive(),
   reason: z.string().min(1),
   employeeId: z.string().optional(),
+}).superRefine((m, ctx) => {
+  // Un anticipo o bono es plata que sale y es de alguien: sin empleado no llegaría a su liquidación.
+  if (m.concept === "ADVANCE_EMPLOYEE" || m.concept === "BONUS_AGUINALDO") {
+    if (!m.employeeId) ctx.addIssue({ code: "custom", path: ["employeeId"], message: "Elige a qué empleado se le entrega" });
+    if (m.type !== "OUT") ctx.addIssue({ code: "custom", path: ["type"], message: "Un anticipo o bono es una salida de caja" });
+  }
 });
 
 export async function cashRoutes(fastify: FastifyInstance) {

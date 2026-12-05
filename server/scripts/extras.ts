@@ -570,7 +570,7 @@ try {
   {
     type Sheet = { name: string; columns: { header: string; kind: string }[]; rows: (string | number | null)[][] };
     const bk = await req(admin.token, 'GET', `/backup?from=${chileToday}&to=${chileToday}`) as { branches: string[]; sheets: Sheet[] };
-    assert.deepEqual(bk.sheets.map((x) => x.name), ['Productos', 'Precios mayoristas', 'Stock', 'Clientes', 'Proveedores', 'Ventas', 'Detalle ventas', 'Compras', 'Gastos', 'Movimientos de caja', 'Cierres de caja', 'Fiado', 'Mermas', 'Devoluciones a proveedor']); checks++;
+    assert.deepEqual(bk.sheets.map((x) => x.name), ['Productos', 'Precios mayoristas', 'Stock', 'Clientes', 'Proveedores', 'Ventas', 'Detalle ventas', 'Compras', 'Gastos', 'Movimientos de caja', 'Cierres de caja', 'Fiado', 'Mermas', 'Devoluciones a proveedor', 'Personal', 'Asistencia', 'Anticipos y bonos']); checks++;
     assert.deepEqual([...bk.branches].sort(), [`${run}-A`, `${run}-B`]); checks++;
     assert.equal(bk.sheets.every((x) => x.rows.every((r) => r.length === x.columns.length)), true); checks++;
     const sheetOf = (b: { sheets: Sheet[] }, name: string) => {
@@ -1173,7 +1173,132 @@ try {
     assert.deepEqual([catEdited.isActive, catEdited.description], [false, 'Temporada']); checks++;
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas, historial de stock, devoluciones a proveedor, saldo a favor, categorías del catálogo y facturas duplicadas)`);
+  // ---------------- Personal: asistencia, anticipos y pre-liquidación ----------------
+  {
+    type Emp = { id: string; baseSalary?: number | null; allowances?: number | null; weeklyHours: number };
+    type Line = { employee: Emp; workedDays: number; vacationDays: number; lateMinutes: number; balance: number; missingSalary: boolean;
+      unpaidDays: { unjustified: number; unpaidLeave: number; sickLeave: number; beforeHire: number; total: number };
+      earnings: { base: number; allowances: number; bonusesPaid: number; manual: number; total: number };
+      deductions: { late: number; manual: number; total: number }; alreadyPaid: { advances: number; bonuses: number; total: number } };
+    const month = chileToday.slice(0, 7);
+    const [yy, mm] = month.split('-').map(Number) as [number, number];
+    const dayOf = (d: number) => `${month}-${String(d).padStart(2, '0')}`;
+    const prevLast = new Date(Date.UTC(yy, mm - 1, 0)).toISOString().slice(0, 10);          // último día del mes anterior
+    const prevDay = (back: number) => new Date(Date.UTC(yy, mm - 1, 0 - back)).toISOString().slice(0, 10);
+    const nextFirst = new Date(Date.UTC(yy, mm, 1)).toISOString().slice(0, 10);
+    const span = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 86_400_000 + 1;
+
+    // Sueldos: solo ADMIN los pone y los ve.
+    await req(mgrB.token, 'POST', '/employees', { branchId: B.id, name: `${run} Con sueldo`, rut: `${run}-S1`, position: 'Cajera', baseSalary: 500000 }, 403);
+    const ana = await req(admin.token, 'POST', '/employees', { branchId: B.id, name: `${run} Ana`, rut: `${run}-ANA`, position: 'Cajera', baseSalary: 600000, allowances: 60000, weeklyHours: 42 }, 201) as Emp;
+    assert.deepEqual([ana.baseSalary, ana.allowances, ana.weeklyHours], [600000, 60000, 42]); checks++;
+    await req(admin.token, 'POST', '/employees', { branchId: B.id, name: `${run} Decimal`, rut: `${run}-DEC`, position: 'x', baseSalary: 1000.5 }, 422);
+    await req(mgrB.token, 'PATCH', `/employees/${ana.id}`, { baseSalary: 1 }, 403);
+    const seenByMgr = (await req(mgrB.token, 'GET', `/employees?branchId=${B.id}`) as Emp[]).find((e) => e.id === ana.id)!;
+    assert.ok(!('baseSalary' in seenByMgr) && !('allowances' in seenByMgr)); checks++;
+    await req(cashier.token, 'GET', `/employees?branchId=${B.id}`, undefined, 403);
+    const pedro = await req(mgrB.token, 'POST', '/employees', { branchId: B.id, name: `${run} Pedro`, rut: `${run}-PED`, position: 'Bodega', hireDate: dayOf(11) }, 201) as Emp;
+    const luis = await req(admin.token, 'POST', '/employees', { branchId: B.id, name: `${run} Luis`, rut: `${run}-LUI`, position: 'Reponedor', baseSalary: 540000 }, 201) as Emp;
+    const rosa = await req(admin.token, 'POST', '/employees', { branchId: B.id, name: `${run} Rosa`, rut: `${run}-ROS`, position: 'Cajera', baseSalary: 500000 }, 201) as Emp;
+
+    // Asistencia: falta sin justificar que después se justifica, atraso, vacaciones y cruces.
+    const f1 = await req(mgrB.token, 'POST', `/employees/${ana.id}/absences`, { type: 'UNJUSTIFIED', startDate: dayOf(3), endDate: dayOf(4), days: 2, minutes: 0 }, 201);
+    await req(mgrB.token, 'POST', `/employees/${ana.id}/absences`, { type: 'PAID_LEAVE', startDate: dayOf(4), endDate: dayOf(4), days: 1, minutes: 0 }, 409);   // cruza
+    await req(mgrB.token, 'POST', `/employees/${ana.id}/absences`, { type: 'UNJUSTIFIED', startDate: dayOf(6), endDate: dayOf(5), days: 1, minutes: 0 }, 409);  // al revés
+    await req(mgrB.token, 'POST', `/employees/${ana.id}/absences`, { type: 'UNJUSTIFIED', startDate: dayOf(6), endDate: dayOf(6), days: 2, minutes: 0 }, 409);  // más días que fechas
+    await req(mgrB.token, 'POST', `/employees/${ana.id}/absences`, { type: 'UNJUSTIFIED', startDate: dayOf(6), endDate: dayOf(6), days: 0.3, minutes: 0 }, 409); // ni entero ni medio
+    await req(mgrB.token, 'POST', `/employees/${ana.id}/absences`, { type: 'LATE', startDate: dayOf(7), endDate: dayOf(7), days: 0, minutes: 0 }, 409);
+    await req(mgrB.token, 'POST', `/employees/${ana.id}/absences`, { type: 'LATE', startDate: dayOf(7), endDate: dayOf(7), days: 0, minutes: 30, note: 'Micro' }, 201);
+    await req(mgrB.token, 'POST', `/employees/${ana.id}/absences`, { type: 'VACATION', startDate: dayOf(8), endDate: dayOf(9), days: 2, minutes: 0 }, 201);
+    const justified = await req(mgrB.token, 'PATCH', `/employee-absences/${f1.id}`, { type: 'SICK_LEAVE', document: 'LM 123456', note: 'Licencia por 2 días' });
+    assert.deepEqual([justified.type, justified.days, justified.document], ['SICK_LEAVE', 2, 'LM 123456']); checks++;
+    const audit = await app.prisma.auditLog.findFirst({ where: { action: 'UPDATE_EMPLOYEE_ABSENCE', entityId: f1.id } });
+    assert.equal((audit?.beforeData as { type: string }).type, 'UNJUSTIFIED'); checks++;
+    const f2 = await req(mgrB.token, 'POST', `/employees/${ana.id}/absences`, { type: 'UNJUSTIFIED', startDate: dayOf(10), endDate: dayOf(10), days: 1, minutes: 0 }, 201);
+    await req(mgrB.token, 'POST', `/employees/${pedro.id}/absences`, { type: 'UNJUSTIFIED', startDate: dayOf(20), endDate: dayOf(20), days: 1, minutes: 0 }, 201);
+    // Licencia que viene del mes anterior (3 días allá, 4 acá) y otra que cubre el mes entero.
+    await req(mgrB.token, 'POST', `/employees/${luis.id}/absences`, { type: 'SICK_LEAVE', startDate: prevDay(2), endDate: dayOf(4), days: span(prevDay(2), dayOf(4)), minutes: 0 }, 201);
+    await req(mgrB.token, 'POST', `/employees/${rosa.id}/absences`, { type: 'SICK_LEAVE', startDate: prevLast, endDate: nextFirst, days: span(prevLast, nextFirst), minutes: 0 }, 201);
+    // Otro local: el encargado de B no ve ni toca lo de A.
+    const empA = await req(admin.token, 'POST', '/employees', { branchId: A.id, name: `${run} De A`, rut: `${run}-EA`, position: 'Cajero' }, 201) as Emp;
+    await req(mgrB.token, 'POST', `/employees/${empA.id}/absences`, { type: 'UNJUSTIFIED', startDate: dayOf(3), endDate: dayOf(3), days: 1, minutes: 0 }, 403);
+    const absA = await req(admin.token, 'POST', `/employees/${empA.id}/absences`, { type: 'UNJUSTIFIED', startDate: dayOf(3), endDate: dayOf(3), days: 1, minutes: 0 }, 201);
+    await req(mgrB.token, 'PATCH', `/employee-absences/${absA.id}`, { note: 'x' }, 403);
+    await req(mgrB.token, 'DELETE', `/employee-absences/${absA.id}`, undefined, 403);
+    await req(mgrB.token, 'GET', `/employee-absences?branchId=${A.id}&from=${dayOf(1)}&to=${dayOf(28)}`, undefined, 403);
+    await req(cashier.token, 'GET', `/employee-absences?branchId=${A.id}&from=${dayOf(1)}&to=${dayOf(28)}`, undefined, 403);
+    const listB = await req(mgrB.token, 'GET', `/employee-absences?branchId=${B.id}&from=${dayOf(1)}&to=${dayOf(28)}`) as { employeeId: string }[];
+    assert.equal(listB.filter((a) => a.employeeId === ana.id).length, 4); checks++;
+    // Dos registros simultáneos del mismo día: entra uno.
+    const twins = await Promise.all([0, 1].map(() => app.inject({ method: 'POST', url: `/api/v1/employees/${pedro.id}/absences`,
+      headers: { authorization: `Bearer ${mgrB.token}` }, payload: { type: 'UNJUSTIFIED', startDate: dayOf(22), endDate: dayOf(22), days: 1, minutes: 0 } })));
+    assert.deepEqual(twins.map((r) => r.statusCode).sort(), [201, 409]); checks++;
+    await req(mgrB.token, 'DELETE', `/employee-absences/${twins.find((r) => r.statusCode === 201)!.json().id}`);
+
+    // Anticipos: de caja (con empleado del local) y por transferencia.
+    const regP = await app.prisma.cashRegister.create({ data: { branchId: B.id, name: run, code: `${run}-P` } });
+    const sp = await req(mgrB.token, 'POST', '/cash-sessions', { cashRegisterId: regP.id, initialFund: 200000 }, 201);
+    await req(mgrB.token, 'POST', `/cash-sessions/${sp.id}/movements`, { type: 'OUT', concept: 'ADVANCE_EMPLOYEE', amount: 5000, reason: 'Sin empleado' }, 422);
+    await req(mgrB.token, 'POST', `/cash-sessions/${sp.id}/movements`, { type: 'IN', concept: 'ADVANCE_EMPLOYEE', amount: 5000, reason: 'Al revés', employeeId: ana.id }, 422);
+    await req(mgrB.token, 'POST', `/cash-sessions/${sp.id}/movements`, { type: 'OUT', concept: 'ADVANCE_EMPLOYEE', amount: 5000, reason: 'De otro local', employeeId: empA.id }, 403);
+    await req(mgrB.token, 'POST', `/cash-sessions/${sp.id}/movements`, { type: 'OUT', concept: 'ADVANCE_EMPLOYEE', amount: 50000, reason: 'Pidió adelanto', employeeId: ana.id }, 201);
+    await req(mgrB.token, 'POST', `/cash-sessions/${sp.id}/movements`, { type: 'OUT', concept: 'BONUS_AGUINALDO', amount: 10000, reason: 'Bono fiestas', employeeId: ana.id }, 201);
+    await req(mgrB.token, 'POST', `/cash-sessions/${sp.id}/movements`, { type: 'OUT', concept: 'ADVANCE_EMPLOYEE', amount: 99000, reason: 'Error de tipeo', employeeId: ana.id }, 201);
+    const transfer = await req(mgrB.token, 'POST', `/employees/${ana.id}/advances`, { type: 'ADVANCE', method: 'TRANSFER', amount: 20000, reason: 'Transferencia', paidAt: dayOf(1) }, 201);
+    await req(mgrB.token, 'POST', `/employees/${ana.id}/advances`, { type: 'ADVANCE', method: 'CASH', amount: 1000, reason: 'x', paidAt: dayOf(1) }, 422);
+    await req(mgrB.token, 'POST', `/employees/${ana.id}/advances`, { type: 'ADVANCE', method: 'TRANSFER', amount: 10.5, reason: 'x', paidAt: dayOf(1) }, 422);
+    await req(mgrB.token, 'POST', `/employees/${ana.id}/advances`, { type: 'ADVANCE', method: 'TRANSFER', amount: 1000, reason: 'x', paidAt: nextFirst }, 409); // futuro
+    const advs = await req(mgrB.token, 'GET', `/employee-advances?branchId=${B.id}&month=${month}`) as { id: string; amount: number; method: string; paidAt: string; voidedAt: string | null }[];
+    assert.deepEqual(advs.filter((a) => a.method === 'CASH').map((a) => a.paidAt), [chileToday, chileToday, chileToday]); checks++;
+    const mistake = advs.find((a) => a.amount === 99000)!;
+    await req(mgrB.token, 'POST', `/employee-advances/${mistake.id}/void`, {}, 409);                       // sin caja
+    await req(mgrA.token, 'POST', `/employee-advances/${mistake.id}/void`, { sessionId: sp.id }, 403);     // otro local
+    const cashBefore = Number((await app.prisma.cashSession.findUniqueOrThrow({ where: { id: sp.id } })).expectedCash);
+    const voided = await req(mgrB.token, 'POST', `/employee-advances/${mistake.id}/void`, { sessionId: sp.id });
+    assert.ok(voided.voidedAt); checks++;
+    const cashAfter = Number((await app.prisma.cashSession.findUniqueOrThrow({ where: { id: sp.id } })).expectedCash);
+    assert.equal(cashAfter - cashBefore, 99000); checks++;
+    await req(mgrB.token, 'POST', `/employee-advances/${mistake.id}/void`, { sessionId: sp.id }, 409);     // ya anulado
+    const receipt = await req(mgrB.token, 'GET', `/employee-advances/${transfer.id}`);
+    assert.deepEqual([receipt.employeeRut, receipt.branchName, receipt.method], [`${run}-ANA`, B.name, 'TRANSFER']); checks++;
+    await req(mgrA.token, 'GET', `/employee-advances/${transfer.id}`, undefined, 403);
+    const extra = await req(mgrB.token, 'POST', `/employees/${pedro.id}/advances`, { type: 'ADVANCE', method: 'OTHER', amount: 7000, reason: 'Vale', paidAt: dayOf(1) }, 201);
+    await req(mgrB.token, 'POST', `/employee-advances/${extra.id}/void`, {});                              // sin caja: solo se anula
+
+    // Ajustes a mano y pre-liquidación: solo ADMIN.
+    await req(mgrB.token, 'GET', `/payroll?branchId=${B.id}&month=${month}`, undefined, 403);
+    await req(mgrB.token, 'POST', `/employees/${ana.id}/payroll-items`, { month, kind: 'EARNING', concept: 'Bono metas', amount: 15000 }, 403);
+    await req(admin.token, 'POST', `/employees/${ana.id}/payroll-items`, { month, kind: 'EARNING', concept: 'Bono metas', amount: 15000 }, 201);
+    const minus = await req(admin.token, 'POST', `/employees/${ana.id}/payroll-items`, { month, kind: 'DEDUCTION', concept: 'Compra de mercadería', amount: 5000 }, 201);
+    await req(admin.token, 'POST', `/employees/${ana.id}/payroll-items`, { month: '2026-13', kind: 'DEDUCTION', concept: 'x', amount: 1 }, 422);
+    await req(mgrB.token, 'DELETE', `/payroll-items/${minus.id}`, undefined, 403);
+    const line = async (id: string) => ((await req(admin.token, 'GET', `/payroll?branchId=${B.id}&month=${month}`)).lines as Line[]).find((l) => l.employee.id === id)!;
+    const la = await line(ana.id);
+    // Ana: 30 − 2 de licencia − 1 sin justificar = 27 días; 600.000 × 27/30 = 540.000; colación 54.000;
+    // atraso 30 min al valor hora legal (600.000/30 × 28 / (42 × 4) = 3.333,33) = 1.667.
+    assert.deepEqual([la.unpaidDays.sickLeave, la.unpaidDays.unjustified, la.workedDays, la.vacationDays, la.lateMinutes], [2, 1, 27, 2, 30]); checks++;
+    assert.deepEqual([la.earnings.base, la.earnings.allowances, la.earnings.bonusesPaid, la.earnings.manual, la.earnings.total], [540000, 54000, 10000, 15000, 619000]); checks++;
+    assert.deepEqual([la.deductions.late, la.deductions.manual, la.deductions.total], [1667, 5000, 6667]); checks++;
+    assert.deepEqual([la.alreadyPaid.advances, la.alreadyPaid.bonuses, la.alreadyPaid.total, la.balance], [70000, 10000, 80000, 532333]); checks++;
+    // Pedro entró el 11 (10 días antes), una falta el 20 y sin sueldo todavía.
+    const lp = await line(pedro.id);
+    assert.deepEqual([lp.unpaidDays.beforeHire, lp.unpaidDays.unjustified, lp.workedDays, lp.missingSalary, lp.earnings.base], [10, 1, 19, true, 0]); checks++;
+    await req(admin.token, 'PATCH', `/employees/${pedro.id}`, { baseSalary: 450000 });
+    assert.equal((await line(pedro.id)).earnings.base, 285000); checks++;
+    // Luis: 4 de los 7 días de licencia caen en este mes. Rosa: licencia todo el mes → 0 días.
+    const ll = await line(luis.id);
+    assert.deepEqual([ll.unpaidDays.sickLeave, ll.workedDays, ll.earnings.base], [4, 26, 468000]); checks++;
+    const lr = await line(rosa.id);
+    assert.deepEqual([lr.unpaidDays.sickLeave, lr.workedDays, lr.earnings.base], [30, 0, 0]); checks++;
+    // Se corrige: sin el descuento a mano y sin la falta del 10, Ana sube 5.000 + 20.000 + 2.000.
+    await req(admin.token, 'DELETE', `/payroll-items/${minus.id}`);
+    await req(mgrB.token, 'DELETE', `/employee-absences/${f2.id}`);
+    const la2 = await line(ana.id);
+    assert.deepEqual([la2.workedDays, la2.earnings.base, la2.earnings.allowances, la2.balance], [28, 560000, 56000, 532333 + 5000 + 20000 + 2000]); checks++;
+    assert.ok(await app.prisma.auditLog.count({ where: { action: { in: ['CREATE_EMPLOYEE_ABSENCE', 'DELETE_EMPLOYEE_ABSENCE', 'VOID_EMPLOYEE_ADVANCE', 'CREATE_PAYROLL_ITEM'] }, userId: { in: [mgrB.user.id, admin.user.id] } } }) >= 8); checks++;
+  }
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas, historial de stock, devoluciones a proveedor, saldo a favor, categorías del catálogo, facturas duplicadas y personal con pre-liquidación)`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

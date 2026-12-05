@@ -157,17 +157,130 @@ export interface Employee {
   rut: string;
   position: string;
   isActive: boolean;
+  /** Sueldo base mensual bruto. Solo viene (y solo se puede cambiar) para ADMIN. */
+  baseSalary?: number | null;
+  /** Colación y movilización del mes, proporcional a los días trabajados. Solo ADMIN. */
+  allowances?: number | null;
+  /** Horas semanales del contrato (valor de los minutos de atraso). */
+  weeklyHours?: number;
+  /** Fecha de ingreso AAAA-MM-DD. */
+  hireDate?: string | null;
 }
 
+export type EmployeeAdvanceMethod = 'CASH' | 'TRANSFER' | 'OTHER';
+
+/** Anticipo o bono entregado. Los de caja nacen de un movimiento de caja; los demás se anotan en Personal. */
 export interface EmployeeAdvance {
   id: string;
   employeeId: string;
-  cashSessionId: string;
-  cashMovementId: string;
+  employeeName?: string;
+  cashSessionId?: string | null;
+  cashMovementId?: string | null;
   type: 'ADVANCE' | 'BONUS';
+  method: EmployeeAdvanceMethod;
   amount: number;
   reason: string;
+  /** Día de la entrega en Chile (AAAA-MM-DD): el mes en que se descuenta. */
+  paidAt: string;
   createdAt: string;
+  createdByName?: string;
+  voidedAt?: string | null;
+  voidedByName?: string;
+}
+
+/** Datos para imprimir el vale de un anticipo. */
+export interface EmployeeAdvanceReceipt extends EmployeeAdvance {
+  employeeRut: string;
+  branchName: string;
+  companyName: string;
+  companyRut: string;
+}
+
+export interface EmployeeAdvanceInput {
+  type: 'ADVANCE' | 'BONUS';
+  /** Los de caja se registran en Movimientos de caja. */
+  method: 'TRANSFER' | 'OTHER';
+  amount: number;
+  reason: string;
+  paidAt: string;
+}
+
+export type AbsenceType = 'UNJUSTIFIED' | 'SICK_LEAVE' | 'PAID_LEAVE' | 'UNPAID_LEAVE' | 'VACATION' | 'LATE';
+
+/** Lo que no fue un día normal de trabajo (la asistencia se anota por excepción). */
+export interface EmployeeAbsence {
+  id: string;
+  employeeId: string;
+  employeeName: string;
+  type: AbsenceType;
+  startDate: string;
+  endDate: string;
+  /** Días que cuenta (medios días permitidos); 0 en atrasos. */
+  days: number;
+  /** Minutos de atraso (solo LATE). */
+  minutes: number;
+  note?: string;
+  /** N° de licencia u otro respaldo. */
+  document?: string;
+  createdAt: string;
+  updatedAt: string;
+  createdByName?: string;
+}
+
+export interface EmployeeAbsenceInput {
+  type: AbsenceType;
+  startDate: string;
+  endDate: string;
+  days: number;
+  minutes: number;
+  note?: string;
+  document?: string;
+}
+
+/** Haber o descuento puesto a mano en la pre-liquidación de un mes (solo ADMIN). */
+export interface PayrollItem {
+  id: string;
+  employeeId: string;
+  month: string;
+  kind: 'EARNING' | 'DEDUCTION';
+  concept: string;
+  amount: number;
+  createdAt: string;
+}
+
+/** Pre-liquidación de un empleado en un mes. No incluye AFP, salud, cesantía ni impuesto. */
+export interface PayrollLine {
+  employee: Employee;
+  month: string;
+  /** Sin sueldo base definido: solo se muestra la asistencia y lo entregado. */
+  missingSalary: boolean;
+  /** Días del mes para el cálculo (30, como en las liquidaciones). */
+  periodDays: number;
+  unpaidDays: { unjustified: number; unpaidLeave: number; sickLeave: number; beforeHire: number; total: number };
+  paidLeaveDays: number;
+  vacationDays: number;
+  lateMinutes: number;
+  workedDays: number;
+  dayValue: number;
+  minuteValue: number;
+  earnings: { base: number; allowances: number; bonusesPaid: number; manual: number; total: number };
+  deductions: { late: number; manual: number; total: number };
+  alreadyPaid: { advances: number; bonuses: number; total: number };
+  /** Haberes − descuentos − ya entregado. Falta restar las imposiciones y el impuesto. */
+  balance: number;
+  absences: EmployeeAbsence[];
+  advances: EmployeeAdvance[];
+  items: PayrollItem[];
+}
+
+export interface PayrollMonth {
+  month: string;
+  branchId: string;
+  branchName: string;
+  companyName: string;
+  companyRut: string;
+  lines: PayrollLine[];
+  totals: { earnings: number; deductions: number; alreadyPaid: number; balance: number };
 }
 
 // ============ Catalog ============

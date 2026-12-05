@@ -4,6 +4,7 @@ import type {
   Stock, InventoryMovement, InventoryLine, SalesDocument, SalesLine, Payment, DTERequest, Customer,
   Supplier, PurchaseInvoice, PurchaseLine, Employee, EmployeeAdvance, User, AuditLog, DailySalesReport,
   CashSessionSummary, DocumentType, PaymentMethod, RefType, ProductCategory, QuickProductPayload,
+  EmployeeAbsence, EmployeeAbsenceInput, EmployeeAdvanceInput, EmployeeAdvanceReceipt, PayrollItem, PayrollMonth,
 } from "@/types";
 import type { ApiClient } from "./client";
 
@@ -353,6 +354,31 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   createEmployee(employee: Omit<Employee, "id">): Promise<Employee> { return post<Employee>("/employees", employee); }
   updateEmployee(id: string, employee: Partial<Employee>): Promise<Employee> { return patch<Employee>(`/employees/${id}`, employee); }
   getEmployeeAdvances(employeeId: string): Promise<EmployeeAdvance[]> { return get<EmployeeAdvance[]>(`/employees/${employeeId}/advances`); }
+  getEmployeeAbsences(filters: { branchId: string; from: string; to: string; employeeId?: string }): Promise<EmployeeAbsence[]> {
+    return get<EmployeeAbsence[]>(`/employee-absences${qs(filters)}`);
+  }
+  createEmployeeAbsence(employeeId: string, input: EmployeeAbsenceInput): Promise<EmployeeAbsence> {
+    return post<EmployeeAbsence>(`/employees/${encodeURIComponent(employeeId)}/absences`, input);
+  }
+  updateEmployeeAbsence(id: string, input: Partial<EmployeeAbsenceInput>): Promise<EmployeeAbsence> {
+    return patch<EmployeeAbsence>(`/employee-absences/${encodeURIComponent(id)}`, input);
+  }
+  async deleteEmployeeAbsence(id: string): Promise<void> { await del(`/employee-absences/${encodeURIComponent(id)}`); }
+  listEmployeeAdvances(filters: { branchId: string; month: string }): Promise<EmployeeAdvance[]> {
+    return get<EmployeeAdvance[]>(`/employee-advances${qs(filters)}`);
+  }
+  createEmployeeAdvance(employeeId: string, input: EmployeeAdvanceInput): Promise<EmployeeAdvance> {
+    return post<EmployeeAdvance>(`/employees/${encodeURIComponent(employeeId)}/advances`, input);
+  }
+  getEmployeeAdvanceReceipt(id: string): Promise<EmployeeAdvanceReceipt> { return get<EmployeeAdvanceReceipt>(`/employee-advances/${encodeURIComponent(id)}`); }
+  voidEmployeeAdvance(id: string, input: { sessionId?: string }): Promise<EmployeeAdvance> {
+    return post<EmployeeAdvance>(`/employee-advances/${encodeURIComponent(id)}/void`, input);
+  }
+  getPayroll(filters: { branchId: string; month: string }): Promise<PayrollMonth> { return get<PayrollMonth>(`/payroll${qs(filters)}`); }
+  createPayrollItem(employeeId: string, input: Omit<PayrollItem, "id" | "employeeId" | "createdAt">): Promise<PayrollItem> {
+    return post<PayrollItem>(`/employees/${encodeURIComponent(employeeId)}/payroll-items`, input);
+  }
+  async deletePayrollItem(id: string): Promise<void> { await del(`/payroll-items/${encodeURIComponent(id)}`); }
 
   getUsers(): Promise<User[]> { return get<User[]>("/users"); }
   createUser(user: Omit<User, "id"> & { password: string }): Promise<User> { return post<User>("/users", user); }

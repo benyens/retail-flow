@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Dialog,
   DialogContent,
@@ -46,6 +47,7 @@ export function CashMovementDialog({
   const [reason, setReason] = useState("");
   const [employeeId, setEmployeeId] = useState("");
   const [saving, setSaving] = useState(false);
+  const navigate = useNavigate();
 
   const amount = Number(amountStr) || 0;
   const needsEmployee =
@@ -67,7 +69,7 @@ export function CashMovementDialog({
 
     try {
       setSaving(true);
-      await apiClient.createCashMovement(
+      const movement = await apiClient.createCashMovement(
         sessionId,
         type,
         concept,
@@ -75,7 +77,24 @@ export function CashMovementDialog({
         reason.trim(),
         needsEmployee ? employeeId : undefined
       );
-      toast.success("Movimiento de caja registrado");
+      if (needsEmployee) {
+        // Queda en Personal y en la liquidación del mes; el vale es para que lo firme quien recibe.
+        const printVale = async () => {
+          try {
+            const month = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Santiago", year: "numeric", month: "2-digit" }).format(new Date());
+            const found = (await apiClient.listEmployeeAdvances({ branchId, month })).find((a) => a.cashMovementId === movement.id);
+            if (found) navigate(`/anticipo/${found.id}/imprimir`);
+            else toast.error("No se encontró el vale: búscalo en Personal → Anticipos");
+          } catch {
+            toast.error("No se pudo abrir el vale");
+          }
+        };
+        toast.success(concept === "BONUS_AGUINALDO" ? "Bono registrado" : "Anticipo registrado: se descuenta en su liquidación", {
+          action: { label: "Imprimir vale", onClick: printVale }, duration: 10000,
+        });
+      } else {
+        toast.success("Movimiento de caja registrado");
+      }
       onCreated();
       // limpiar para el próximo uso
       setAmountStr("");
@@ -85,7 +104,7 @@ export function CashMovementDialog({
       setConcept("ADVANCE_EMPLOYEE");
     } catch (e) {
       console.error(e);
-      toast.error("Error al registrar el movimiento");
+      toast.error(e instanceof Error && e.message ? e.message : "Error al registrar el movimiento");
     } finally {
       setSaving(false);
     }
@@ -111,6 +130,8 @@ export function CashMovementDialog({
                     : "bg-background text-emerald-700"
                 }`}
                 onClick={() => setType("IN")}
+                disabled={needsEmployee}
+                title={needsEmployee ? "Un anticipo o bono siempre sale de la caja" : undefined}
               >
                 Ingreso
               </button>
@@ -130,11 +151,17 @@ export function CashMovementDialog({
 
           {/* Concepto */}
           <div className="space-y-1">
-            <Label>Concepto</Label>
+            <Label htmlFor="cm-concept">Concepto</Label>
             <select
+              id="cm-concept"
               className="border rounded px-2 py-1 text-xs w-full"
               value={concept}
-              onChange={(e) => setConcept(e.target.value as CashMovementConcept)}
+              onChange={(e) => {
+                const next = e.target.value as CashMovementConcept;
+                setConcept(next);
+                // Un anticipo o bono es plata que sale.
+                if (next === "ADVANCE_EMPLOYEE" || next === "BONUS_AGUINALDO") setType("OUT");
+              }}
             >
               {(Object.keys(CONCEPT_LABELS) as (keyof typeof CONCEPT_LABELS)[]).map((c) => (
                 <option key={c} value={c}>
@@ -146,8 +173,9 @@ export function CashMovementDialog({
 
           {/* Monto */}
           <div className="space-y-1">
-            <Label>Monto</Label>
+            <Label htmlFor="cm-amount">Monto</Label>
             <Input
+              id="cm-amount"
               type="number"
               value={amountStr}
               onChange={(e) => setAmountStr(e.target.value)}
@@ -158,15 +186,16 @@ export function CashMovementDialog({
           {/* Trabajador (cuando aplica) */}
           {needsEmployee && (
             <div className="space-y-1">
-              <Label>Trabajador</Label>
+              <Label htmlFor="cm-employee">Trabajador</Label>
               <select
+                id="cm-employee"
                 className="border rounded px-2 py-1 text-xs w-full"
                 value={employeeId}
                 onChange={(e) => setEmployeeId(e.target.value)}
               >
                 <option value="">Seleccione trabajador...</option>
                 {employees
-                  .filter((e) => e.branchId === branchId)
+                  .filter((e) => e.branchId === branchId && e.isActive)
                   .map((e) => (
                     <option key={e.id} value={e.id}>
                       {e.name} ({e.rut})
@@ -178,8 +207,9 @@ export function CashMovementDialog({
 
           {/* Motivo */}
           <div className="space-y-1">
-            <Label>Motivo</Label>
+            <Label htmlFor="cm-reason">Motivo</Label>
             <textarea
+              id="cm-reason"
               className="w-full border rounded px-2 py-1 text-sm min-h-[60px]"
               value={reason}
               onChange={(e) => setReason(e.target.value)}

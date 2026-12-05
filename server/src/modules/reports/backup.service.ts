@@ -3,6 +3,7 @@ import { AuditService } from "./audit.service.js";
 import { chileDayStart } from "./report.service.js";
 import { REASON_LABEL } from "../stock/loss.service.js";
 import { RETURN_REASON_LABEL } from "../purchases/supplier-return.service.js";
+import { ABSENCE_LABEL } from "../employees/employee.service.js";
 
 export class BackupTooLargeError extends Error {
   readonly statusCode = 422;
@@ -97,7 +98,7 @@ export class BackupService {
     const priceOf = new Map(prices.map((p) => [`${p.variantId}|${p.priceListId}`, Number(p.price)]));
     const listsWithPrices = new Set(prices.map((p) => p.priceListId));
 
-    const [docs, purchases, expenses, movements, sessions, entries, losses, returnLines] = await Promise.all([
+    const [docs, purchases, expenses, movements, sessions, entries, losses, returnLines, employees, absences, advances] = await Promise.all([
       this.prisma.salesDocument.findMany({
         where: { createdAt: inRange, branchId: inBranches }, orderBy: { createdAt: "asc" },
         include: { lines: true, payments: true, cashSession: { select: { cashRegisterId: true } } },
@@ -115,6 +116,16 @@ export class BackupService {
         where: { supplierReturn: { createdAt: inRange, branchId: inBranches } },
         include: { supplierReturn: { include: { supplier: { select: { name: true } }, purchaseInvoice: { select: { invoiceNumber: true } } } } },
         orderBy: [{ supplierReturn: { createdAt: "asc" } }, { id: "asc" }],
+      }),
+      // Personal de esos locales (el respaldo es solo para ADMIN: lleva los sueldos).
+      this.prisma.employee.findMany({ where: { branchId: inBranches }, orderBy: [{ branchId: "asc" }, { name: "asc" }] }),
+      this.prisma.employeeAbsence.findMany({
+        where: { employee: { branchId: inBranches }, startDate: { lt: daysInRange.lt }, endDate: { gte: daysInRange.gte } },
+        include: { employee: { select: { name: true, rut: true, branchId: true } } }, orderBy: [{ startDate: "asc" }, { id: "asc" }],
+      }),
+      this.prisma.employeeAdvance.findMany({
+        where: { employee: { branchId: inBranches }, paidAt: daysInRange },
+        include: { employee: { select: { name: true, rut: true, branchId: true } } }, orderBy: [{ paidAt: "asc" }, { createdAt: "asc" }],
       }),
     ]);
 
@@ -287,6 +298,42 @@ export class BackupService {
         ["Costo neto unitario", "money", (l) => Number(l.unitCost)],
         ["Subtotal neto", "money", (l) => Number(l.subtotal)],
         ["Estado", "text", (l) => (l.supplierReturn.voidedAt ? "Anulada" : "Vigente")],
+      ]),
+      sheet("Personal", employees, [
+        ["Local", "text", (e) => branchName.get(e.branchId) ?? null],
+        ["Nombre", "text", (e) => e.name],
+        ["RUT", "text", (e) => e.rut],
+        ["Cargo", "text", (e) => e.position],
+        ["Ingreso", "date", (e) => day(e.hireDate)],
+        ["Sueldo base", "money", (e) => num(e.baseSalary)],
+        ["Colación y movilización", "money", (e) => num(e.allowances)],
+        ["Horas semanales", "number", (e) => e.weeklyHours],
+        ["Estado", "text", (e) => (e.isActive ? "Activo" : "Inactivo")],
+      ]),
+      sheet("Asistencia", absences, [
+        ["Local", "text", (a) => branchName.get(a.employee.branchId) ?? null],
+        ["Empleado", "text", (a) => a.employee.name],
+        ["RUT", "text", (a) => a.employee.rut],
+        ["Tipo", "text", (a) => ABSENCE_LABEL[a.type]],
+        ["Desde", "date", (a) => day(a.startDate)],
+        ["Hasta", "date", (a) => day(a.endDate)],
+        ["Días", "number", (a) => Number(a.days)],
+        ["Minutos de atraso", "number", (a) => a.minutes || null],
+        ["Respaldo", "text", (a) => a.document ?? null],
+        ["Motivo", "text", (a) => a.note ?? null],
+        ["Anotó", "text", (a) => userName.get(a.createdBy) ?? null],
+      ]),
+      sheet("Anticipos y bonos", advances, [
+        ["Fecha", "date", (a) => day(a.paidAt)],
+        ["Local", "text", (a) => branchName.get(a.employee.branchId) ?? null],
+        ["Empleado", "text", (a) => a.employee.name],
+        ["RUT", "text", (a) => a.employee.rut],
+        ["Tipo", "text", (a) => (a.type === "BONUS" ? "Bono" : "Anticipo")],
+        ["Medio", "text", (a) => (a.method === "CASH" ? "Caja" : a.method === "TRANSFER" ? "Transferencia" : "Otro")],
+        ["Monto", "money", (a) => Number(a.amount)],
+        ["Motivo", "text", (a) => a.reason],
+        ["Registró", "text", (a) => (a.createdBy ? userName.get(a.createdBy) ?? null : null)],
+        ["Estado", "text", (a) => (a.voidedAt ? "Anulado" : "Vigente")],
       ]),
     ];
 
