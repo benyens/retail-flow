@@ -34,11 +34,40 @@ interface PaymentInput {
 
 const IVA_RATE = 0.19;
 
+/** Opciones de una venta: clave de idempotencia de la caja y hora real si se hizo sin conexión. */
+export interface SaleOptions {
+  clientId?: string;
+  /** Hora (ISO) en que se hizo la venta sin conexión; la caja la manda al volver internet. */
+  offlineAt?: string;
+}
+
+/** Una venta sin conexión se acepta hasta 7 días después (acota reenvíos de ventas viejas). */
+const OFFLINE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+
+/**
+ * Hora de una venta sin conexión: el reloj del PC puede estar corrido, así que queda
+ * dentro de la sesión de caja y nunca en el futuro.
+ */
+function resolveOfflineTime(iso: string, openedAt: Date): Date {
+  const t = new Date(iso);
+  if (!iso || Number.isNaN(t.getTime())) throw new SaleConflictError("Hora de la venta sin conexión inválida");
+  const now = Date.now();
+  if (now - t.getTime() > OFFLINE_MAX_AGE_MS) throw new SaleConflictError("La venta sin conexión tiene más de 7 días: regístrala de nuevo");
+  return new Date(Math.min(now, Math.max(openedAt.getTime(), t.getTime())));
+}
+
+const pesos = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
+const qtyText = (n: number) => n.toLocaleString("es-CL", { maximumFractionDigits: 3 });
+/** "Coca-Cola · 1,5 L" o solo el producto si la variante es la "Única". */
+const variantLabel = (v: { name: string; product: { name: string } }) => (v.name && v.name !== "Única" ? `${v.product.name} · ${v.name}` : v.product.name);
+const hhmm = (d: Date) => d.toLocaleTimeString("es-CL", { timeZone: "America/Santiago", hour: "2-digit", minute: "2-digit", hour12: false });
+
 function toSalesDocumentDTO(doc: {
   id: string; branchId: string; cashSessionId: string; customerId: string | null; docType: string;
   status: string; folio: string | null; subtotal: unknown; tax: unknown; total: unknown;
   discountTotal?: unknown; discountReason?: string | null;
   createdAt: Date; createdBy: string;
+  offlineAt?: Date | null; offlineIssues?: unknown;
 }) {
   return {
     id: doc.id, branchId: doc.branchId, cashSessionId: doc.cashSessionId, customerId: doc.customerId ?? undefined,
@@ -46,6 +75,8 @@ function toSalesDocumentDTO(doc: {
     subtotal: Number(doc.subtotal), tax: Number(doc.tax), total: Number(doc.total),
     discountTotal: Number(doc.discountTotal ?? 0), discountReason: doc.discountReason ?? undefined,
     createdAt: doc.createdAt.toISOString(), createdBy: doc.createdBy,
+    offlineAt: doc.offlineAt ? doc.offlineAt.toISOString() : undefined,
+    offlineIssues: Array.isArray(doc.offlineIssues) && doc.offlineIssues.length ? (doc.offlineIssues as string[]) : undefined,
   };
 }
 
@@ -87,18 +118,60 @@ function toDteDTO(d: {
 export class SaleService {
   constructor(private readonly prisma: PrismaClient) {}
 
+  /** Venta ya registrada con esa clave (reintento): se devuelve tal cual en vez de duplicarla. */
+  private async findByClientId(clientId: string, createdBy: string, branchId: string) {
+    const doc = await this.prisma.salesDocument.findUnique({ where: { clientId }, include: { dte: true } });
+    if (!doc) return null;
+    if (doc.createdBy !== createdBy || doc.branchId !== branchId) throw new SaleConflictError("Esa clave de venta ya la usa otra venta");
+    return { document: toSalesDocumentDTO(doc), dteRequest: toDteDTO(doc.dte!) };
+  }
+
   async createSale(
     branchId: string, sessionId: string, customerId: string | null, docType: "BOLETA" | "FACTURA",
     lines: SaleLineInput[], payments: PaymentInput[], createdBy: string, discountReason?: string, discountApprovalId?: string, quoteId?: string,
+    opts: SaleOptions = {},
+  ) {
+    const { clientId } = opts;
+    if (opts.offlineAt && !clientId) throw new SaleConflictError("Una venta sin conexión necesita su clave de venta");
+    if (clientId) {
+      const existing = await this.findByClientId(clientId, createdBy, branchId);
+      if (existing) return existing;
+    }
+    try {
+      return await this.insertSale(branchId, sessionId, customerId, docType, lines, payments, createdBy, discountReason, discountApprovalId, quoteId, opts);
+    } catch (err) {
+      // Dos envíos simultáneos de la misma venta: el segundo choca con la clave única
+      // (su transacción se deshace entera) y devuelve el primero.
+      if (clientId && (err as { code?: string })?.code === "P2002") {
+        const existing = await this.findByClientId(clientId, createdBy, branchId);
+        if (existing) return existing;
+      }
+      throw err;
+    }
+  }
+
+  private async insertSale(
+    branchId: string, sessionId: string, customerId: string | null, docType: "BOLETA" | "FACTURA",
+    lines: SaleLineInput[], payments: PaymentInput[], createdBy: string, discountReason: string | undefined,
+    discountApprovalId: string | undefined, quoteId: string | undefined, opts: SaleOptions,
   ) {
     return this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT id FROM cash_sessions WHERE id = ${sessionId} FOR UPDATE`;
       const session = await tx.cashSession.findUnique({ where: { id: sessionId }, include: { cashRegister: true } });
-      if (!session || session.status !== "OPEN") throw new SaleConflictError("La sesión de caja no existe o no está abierta");
+      if (!session) throw new SaleConflictError("La sesión de caja no existe o no está abierta");
+      if (session.status !== "OPEN") {
+        throw new SaleConflictError(opts.offlineAt
+          ? "La caja se cerró antes de que llegara esta venta sin conexión: un administrador tiene que registrarla en una caja abierta"
+          : "La sesión de caja no existe o no está abierta");
+      }
       if (session.cashRegister.branchId !== branchId) throw new SaleConflictError("La sesión de caja no pertenece a la sucursal indicada");
       // Cada sesión es responsabilidad de quien la abrió: nadie vende en la caja de otro
       // (tampoco un admin), así el arqueo de cada persona cuadra con sus ventas.
       if (session.userId !== createdBy) throw new SaleConflictError("Esta caja la abrió otra persona. Para vender, abre tu propia caja.");
+      // Venta hecha sin conexión: ya ocurrió (la mercadería salió y la plata está en la caja),
+      // así que lo que no calce con el sistema de hoy no la rechaza: queda anotado para revisar.
+      const offline = opts.offlineAt ? resolveOfflineTime(opts.offlineAt, session.openedAt) : null;
+      const issues: string[] = [];
 
       const actor = await tx.user.findUniqueOrThrow({ where: { id: createdBy } });
       if (new Set(lines.map(l => l.variantId)).size !== lines.length) throw new SaleConflictError('Combina las cantidades de cada variante en una sola línea');
@@ -115,7 +188,7 @@ export class SaleService {
       let excess = 0;
       // Promociones vigentes: el servidor calcula cuánto descuenta cada una (mismo motor que
       // la caja) y ese monto no cuenta para el tope del cajero ni pide motivo.
-      const promos = await loadActivePromotions(tx, branchId);
+      const promos = await loadActivePromotions(tx, branchId, offline ?? undefined);
       const promoMap = promos.length
         ? computePromotions(lines.map((l) => ({
           variantId: l.variantId, categoryId: variants.find((v) => v.id === l.variantId)?.product.categoryId ?? null,
@@ -126,9 +199,11 @@ export class SaleService {
       let promoCovered = 0;
       for (const line of lines) {
         const variant = variants.find(v => v.id === line.variantId);
-        if (!variant?.isActive || !variant.product.isActive || variant.variantGroupId !== line.variantGroupId ||
+        if (!variant || variant.variantGroupId !== line.variantGroupId) throw new SaleConflictError('Producto no disponible en esta sucursal o grupo inválido');
+        if (!variant.isActive || !variant.product.isActive ||
           (variant.product.allowedBranches.length && !variant.product.allowedBranches.some(b => b.branchId === branchId))) {
-          throw new SaleConflictError('Producto no disponible en esta sucursal o grupo inválido');
+          if (!offline) throw new SaleConflictError('Producto no disponible en esta sucursal o grupo inválido');
+          issues.push(`${variantLabel(variant)}: ya no está disponible en este local`);
         }
         const gross = Math.round(line.unitPrice * line.quantity);
         const discount = line.discountAmount ?? 0;
@@ -145,31 +220,45 @@ export class SaleService {
           const qty = lines.filter(l => l.variantGroupId === variant.variantGroupId).reduce((s, l) => s + l.quantity, 0);
           const tier = variant.variantGroup.wholesaleTiers.filter(t => t.minQty <= qty).sort((a, b) => b.minQty - a.minQty)[0];
           const listPrice = variant.prices.find(p => p.priceListId === listId)?.price;
-          if (listPrice == null) throw new SaleConflictError(`${variant.name === 'Única' ? 'El producto' : variant.name} no tiene precio en la lista de este local`);
-          const price = tier?.unitPrice ?? listPrice;
-          if (price == null || Number(price) !== line.unitPrice || line.priceSource !== (tier ? 'WHOLESALE' : 'NORMAL')) {
-            throw new SaleConflictError('El precio cambió o no coincide con la lista vigente. Actualiza el carrito');
+          if (listPrice == null) {
+            if (!offline) throw new SaleConflictError(`${variant.name === 'Única' ? 'El producto' : variant.name} no tiene precio en la lista de este local`);
+            issues.push(`${variantLabel(variant)}: no tiene precio en la lista del local (se cobró ${pesos(line.unitPrice)})`);
+          } else {
+            const price = tier?.unitPrice ?? listPrice;
+            if (Number(price) !== line.unitPrice || line.priceSource !== (tier ? 'WHOLESALE' : 'NORMAL')) {
+              if (!offline) throw new SaleConflictError('El precio cambió o no coincide con la lista vigente. Actualiza el carrito');
+              issues.push(`${variantLabel(variant)}: se cobró ${pesos(line.unitPrice)} y la lista dice ${pesos(Number(price))}`);
+            }
           }
         }
       }
       const promoNames = [...new Set(lines.filter((l) => promoPart(l.variantId, l.discountAmount ?? 0) > 0).map((l) => promoMap.get(l.variantId)!.name))];
-      const reason = discountReason?.trim() || (discountTotal > 0 && discountTotal <= promoCovered ? `Promoción: ${promoNames.join(", ")}` : undefined);
-      if (discountTotal > 0 && !reason) throw new SaleConflictError('Indica el motivo del descuento');
+      let reason = discountReason?.trim() || (discountTotal > 0 && discountTotal <= promoCovered ? `Promoción: ${promoNames.join(", ")}` : undefined);
+      if (discountTotal > 0 && !reason) {
+        if (!offline) throw new SaleConflictError('Indica el motivo del descuento');
+        reason = 'Venta sin conexión';
+        issues.push('Descuento sin motivo');
+      }
       let approval: { id: string; approverId: string } | null = null;
       if (excess > 0) {
-        if (!discountApprovalId) {
-          throw new SaleConflictError(`El descuento supera el máximo permitido para cajeros (${cashierCap}% por producto). Pide autorización a un encargado.`);
-        }
         // Se reclama dentro de la transacción: un solo uso, del mismo cajero y local, vigente
         // y que cubra el exceso. Si la venta falla después, la autorización queda libre.
-        const claimed = await tx.discountApproval.updateMany({
-          where: { id: discountApprovalId, cashierId: createdBy, branchId, usedAt: null, expiresAt: { gt: new Date() }, maxExcess: { gte: excess } },
-          data: { usedAt: new Date() },
-        });
-        if (claimed.count === 0) {
+        const claimed = discountApprovalId
+          ? await tx.discountApproval.updateMany({
+            // Sin conexión vale la autorización vigente a la hora de la venta.
+            where: { id: discountApprovalId, cashierId: createdBy, branchId, usedAt: null, expiresAt: { gt: offline ?? new Date() }, maxExcess: { gte: excess } },
+            data: { usedAt: new Date() },
+          })
+          : { count: 0 };
+        if (claimed.count > 0) {
+          approval = await tx.discountApproval.findUniqueOrThrow({ where: { id: discountApprovalId! }, select: { id: true, approverId: true } });
+        } else if (offline) {
+          issues.push(`Descuento ${pesos(excess)} sobre el tope del cajero sin autorización`);
+        } else if (!discountApprovalId) {
+          throw new SaleConflictError(`El descuento supera el máximo permitido para cajeros (${cashierCap}% por producto). Pide autorización a un encargado.`);
+        } else {
           throw new SaleConflictError('La autorización del descuento venció, ya se usó o no cubre este descuento. Pide autorización de nuevo.');
         }
-        approval = await tx.discountApproval.findUniqueOrThrow({ where: { id: discountApprovalId }, select: { id: true, approverId: true } });
       }
       const total = Math.round(lines.reduce((sum, l) => sum + l.subtotal, 0));
       const paid = Math.round(payments.reduce((sum, p) => sum + p.amount, 0));
@@ -180,6 +269,20 @@ export class SaleService {
 
       // Descuento atómico y condicional -- ver README, sección de hardening.
       for (const line of lines) {
+        if (offline) {
+          // Lo vendido sin conexión ya salió del local: se descuenta aunque no alcance
+          // (queda negativo y a la vista para el próximo conteo).
+          const updated = await tx.stock.upsert({
+            where: { branchId_variantId: { branchId, variantId: line.variantId } },
+            create: { branchId, variantId: line.variantId, quantity: -line.quantity },
+            update: { quantity: { decrement: line.quantity } },
+          });
+          if (Number(updated.quantity) < 0) {
+            const v = variants.find(x => x.id === line.variantId)!;
+            issues.push(`${variantLabel(v)}: el stock quedó en ${qtyText(Number(updated.quantity))}; revísalo en el próximo conteo`);
+          }
+          continue;
+        }
         const result = await tx.stock.updateMany({
           where: { branchId, variantId: line.variantId, quantity: { gte: line.quantity } },
           data: { quantity: { decrement: line.quantity } },
@@ -195,6 +298,9 @@ export class SaleService {
           branchId, cashSessionId: sessionId, customerId, docType, status: "PENDING_ISSUE",
           subtotal: netSubtotal, tax, total, createdBy,
           discountTotal, discountReason: discountTotal > 0 ? reason : null,
+          clientId: opts.clientId ?? null,
+          // La venta queda en la hora en que se hizo (reportes por día y hora), no cuando llegó.
+          ...(offline ? { createdAt: offline, offlineAt: offline, offlineIssues: issues.length ? issues : undefined } : {}),
           lines: {
             create: lines.map((l) => ({
               variantId: l.variantId, variantGroupId: l.variantGroupId, quantity: l.quantity, unitPrice: l.unitPrice,
@@ -208,7 +314,7 @@ export class SaleService {
               warrantyMonths: variants.find(v => v.id === l.variantId)?.product.warrantyMonths ?? null,
             })),
           },
-          payments: { create: payments.map((p) => ({ cashSessionId: sessionId, method: p.method, amount: p.amount, reference: p.reference })) },
+          payments: { create: payments.map((p) => ({ cashSessionId: sessionId, method: p.method, amount: p.amount, reference: p.reference, ...(offline ? { createdAt: offline } : {}) })) },
         },
       });
 
@@ -224,6 +330,7 @@ export class SaleService {
       await tx.inventoryMovement.create({
         data: {
           branchId, type: "SALE", referenceId: document.id, referenceType: "SalesDocument", createdBy,
+          ...(offline ? { notes: `Venta sin conexión de las ${hhmm(offline)}` } : {}),
           lines: {
             create: await Promise.all(lines.map(async (l) => {
               const stock = await tx.stock.findUnique({ where: { branchId_variantId: { branchId, variantId: l.variantId } } });
@@ -252,7 +359,13 @@ export class SaleService {
       ]);
 
       await AuditService.log(tx, { userId: createdBy, action: 'CREATE_SALE', entityType: 'SalesDocument', entityId: document.id,
-        afterData: { branchId, total, docType, manualPrices: lines.filter(l => l.priceSource === 'MANUAL') } });
+        afterData: { branchId, total, docType, manualPrices: lines.filter(l => l.priceSource === 'MANUAL'),
+          ...(offline ? { offlineAt: offline.toISOString(), clientId: opts.clientId } : {}) } });
+      if (issues.length) {
+        // Registro aparte para encontrar en Auditoría las ventas sin conexión que hay que revisar.
+        await AuditService.log(tx, { userId: createdBy, action: 'OFFLINE_SALE_ISSUES', entityType: 'SalesDocument', entityId: document.id,
+          afterData: { branchId, total, offlineAt: offline!.toISOString(), issues } });
+      }
       if (discountTotal > 0) {
         // Registro aparte para poder filtrar los descuentos en Auditoría.
         await AuditService.log(tx, { userId: createdBy, action: 'SALE_DISCOUNT', entityType: 'SalesDocument', entityId: document.id,

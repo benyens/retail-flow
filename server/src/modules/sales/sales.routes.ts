@@ -31,6 +31,10 @@ const createSaleSchema = z.object({
   discountApprovalId: z.string().min(1).max(64).optional(),
   /** Cotización que se está vendiendo: queda SOLD con esta venta (si sigue vigente y es del local). */
   quoteId: z.string().min(1).max(64).optional(),
+  /** Clave que genera la caja: un reintento con la misma clave devuelve la venta ya hecha. */
+  clientId: z.string().trim().min(8).max(64).regex(/^[A-Za-z0-9_-]+$/, "Clave de venta inválida").optional(),
+  /** Hora (ISO) de una venta hecha sin conexión; exige clientId. */
+  offlineAt: z.string().max(40).optional(),
 });
 const voidSaleSchema = z.object({ reason: z.string().min(1) });
 const creditNoteSchema = z.object({
@@ -56,8 +60,8 @@ export async function salesRoutes(fastify: FastifyInstance) {
     const parsed = createSaleSchema.safeParse(request.body);
     if (!parsed.success) return reply.status(422).send({ error: "VALIDATION_ERROR", issues: parsed.error.flatten() });
     try {
-      const { branchId, sessionId, customerId, docType, lines, payments, discountReason, discountApprovalId, quoteId } = parsed.data;
-      const result = await service.createSale(branchId, sessionId, customerId, docType, lines, payments, request.user.sub, discountReason, discountApprovalId, quoteId);
+      const { branchId, sessionId, customerId, docType, lines, payments, discountReason, discountApprovalId, quoteId, clientId, offlineAt } = parsed.data;
+      const result = await service.createSale(branchId, sessionId, customerId, docType, lines, payments, request.user.sub, discountReason, discountApprovalId, quoteId, { clientId, offlineAt });
       return reply.status(201).send(result);
     } catch (err) { return handleError(err, reply, request); }
   });

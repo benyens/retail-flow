@@ -225,6 +225,24 @@ function SummaryBody({ s }: { s: DaySummary }) {
             </p>
           </Section>
         )}
+
+        {!!s.offline?.count && (
+          <Section title="Ventas sin conexión">
+            <p className="text-sm">
+              {s.offline.count} {s.offline.count === 1 ? "venta hecha" : "ventas hechas"} sin internet por {formatCurrency(s.offline.total)}, registradas al volver la conexión.
+            </p>
+            {s.offline.toReview.length > 0 && (
+              <ul className="space-y-2 text-sm">
+                {s.offline.toReview.map((d) => (
+                  <li key={d.id} className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2">
+                    <Link to={`/comprobante/${d.id}`} className="font-medium underline underline-offset-2">{d.folio ? `N° ${d.folio}` : "Venta"} · {formatCurrency(d.total)}</Link>
+                    <p className="break-words">Revisar: {d.issues.join("; ")}</p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+        )}
       </div>
 
       <p className="text-sm text-muted-foreground">

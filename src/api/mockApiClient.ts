@@ -874,7 +874,9 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
     await delay(150);
     return { branchId, days, coverDays, generatedAt: new Date().toISOString(), groups: [] };
   }
-    async getPosSettings() { return { maxCashierDiscountPct: this.company.maxCashierDiscountPct ?? 5 }; }
+    async getPosSettings() {
+      return { maxCashierDiscountPct: this.company.maxCashierDiscountPct ?? 5, company: { name: this.company.name, rut: this.company.rut, address: this.company.address } };
+    }
   async getDiscountApprovers(_branchId: string): Promise<import('@/types').DiscountApprover[]> {
     await delay(100);
     return mockState.users.filter(u => u.isActive && (u.role === 'ADMIN' || u.role === 'MANAGER'))
@@ -1059,7 +1061,9 @@ async getReorderSuggestions(branchId: string, days: number, coverDays: number): 
     lines: Omit<SalesLine, 'id' | 'salesDocumentId'>[],
     payments: Omit<Payment, 'id' | 'salesDocumentId' | 'cashSessionId' | 'createdAt'>[],
     discountReason?: string,
-    _discountApprovalId?: string
+    _discountApprovalId?: string,
+    _quoteId?: string,
+    _options?: import('@/types').SaleOptions
   ): Promise<{ document: SalesDocument; dteRequest: DTERequest }> {
     await delay(500);
     const discountTotal = lines.reduce((acc, l) => acc + (l.discountAmount ?? 0), 0);

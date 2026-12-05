@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { formatCurrency } from "@/utils/format";
 import { apiClient } from "@/api";
+import { usePendingSales } from "@/offline/outbox";
 import type { CashSessionSummary } from "@/types";
 import { toast } from "sonner";
 
@@ -32,6 +33,8 @@ export function CashCloseDialog({
   const [declaredStr, setDeclaredStr] = useState("");
   const [notes, setNotes] = useState("");
   const [closing, setClosing] = useState(false);
+  // Ventas hechas sin conexión en esta caja que aún no llegan: el cierre no las contaría.
+  const pendingHere = usePendingSales().filter((s) => s.sessionId === sessionId);
 
   useEffect(() => {
     if (!open) return;
@@ -209,11 +212,16 @@ export function CashCloseDialog({
           </div>
         )}
 
+        {pendingHere.length > 0 && (
+          <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+            {pendingHere.length === 1 ? "Hay 1 venta hecha sin conexión" : `Hay ${pendingHere.length} ventas hechas sin conexión`} en esta caja que todavía no llega al sistema. Espera a que vuelva internet y se envíe antes de cerrar.
+          </p>
+        )}
         <DialogFooter className="mt-4">
           <Button variant="outline" onClick={onCancel}>
             Cancelar
           </Button>
-          <Button onClick={handleClose} disabled={closing || !summary}>
+          <Button onClick={handleClose} disabled={closing || !summary || pendingHere.length > 0}>
             {closing ? "Cerrando..." : "Confirmar cierre"}
           </Button>
         </DialogFooter>

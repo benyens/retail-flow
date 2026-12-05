@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { CheckCircle2, Printer } from "lucide-react";
 import { useApp } from "@/state/AppContext";
 import { apiClient } from "@/api";
+import { usePendingSales } from "@/offline/outbox";
 import { Card, CardHeader, CardTitle, CardContent, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -35,6 +36,8 @@ export default function CashClosePage() {
   const [confirming, setConfirming] = useState(false);
   const [closing, setClosing] = useState(false);
   const [closed, setClosed] = useState<CashSession | null>(null);
+  // Ventas hechas sin conexión en esta caja que aún no llegan: el cierre no las contaría.
+  const pendingHere = usePendingSales().filter((s) => s.sessionId === currentSession?.id);
 
   const canUsePage = !!currentSession && !!selectedCashRegister;
 
@@ -134,6 +137,11 @@ export default function CashClosePage() {
           <CardDescription>{selectedCashRegister?.name} · abierta el {formatDateTime(currentSession.openedAt)}</CardDescription>
         </CardHeader>
         <CardContent className="space-y-5 text-sm">
+          {pendingHere.length > 0 && (
+            <p role="alert" className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+              {pendingHere.length === 1 ? "Hay 1 venta hecha sin conexión" : `Hay ${pendingHere.length} ventas hechas sin conexión`} en esta caja que todavía no llega al sistema. Espera a que vuelva internet y se envíe antes de cerrar: si no, el cierre no la cuenta.
+            </p>
+          )}
           {loading || !summary ? (
             <p role="status" className="text-muted-foreground">Cargando resumen…</p>
           ) : (
@@ -236,7 +244,7 @@ export default function CashClosePage() {
                   <Label htmlFor="close-notes">Comentario (opcional)</Label>
                   <Input id="close-notes" maxLength={500} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder={Math.round(diff) !== 0 && entered ? "Ej.: vuelto mal dado a un cliente" : cardEntered && Math.round(cardDiff) !== 0 ? "Ej.: venta con tarjeta marcada como efectivo" : ""} />
                 </div>
-                <Button onClick={() => setConfirming(true)} disabled={closing || totalInvalid || cardInvalid} className="w-full md:w-auto md:justify-self-end h-10">Cerrar caja</Button>
+                <Button onClick={() => setConfirming(true)} disabled={closing || totalInvalid || cardInvalid || pendingHere.length > 0} className="w-full md:w-auto md:justify-self-end h-10">Cerrar caja</Button>
               </div>
             </>
           )}
@@ -260,7 +268,7 @@ export default function CashClosePage() {
           {!entered && expected > 0 && <p className="text-sm text-amber-700 dark:text-amber-400">No contaste el efectivo: se registrará $0.</p>}
           <DialogFooter className="gap-2 sm:gap-0">
             <Button variant="outline" onClick={() => setConfirming(false)} disabled={closing}>Volver</Button>
-            <Button onClick={handleClose} disabled={closing}>{closing ? "Cerrando…" : "Cerrar caja"}</Button>
+            <Button onClick={handleClose} disabled={closing || pendingHere.length > 0}>{closing ? "Cerrando…" : "Cerrar caja"}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

@@ -25,7 +25,8 @@ export class OrganizationService {
   /** Lo que el POS necesita saber de la empresa (cualquier usuario autenticado). */
   async posSettings() {
     const company = await this.getCompany();
-    return { maxCashierDiscountPct: company.maxCashierDiscountPct };
+    // Los datos del comprobante van también aquí: la caja los guarda para imprimir ventas sin conexión.
+    return { maxCashierDiscountPct: company.maxCashierDiscountPct, company: { name: company.name, rut: company.rut, address: company.address } };
   }
 
   /** Todas las sucursales (también inactivas) con sus cajas, para administrarlas. */

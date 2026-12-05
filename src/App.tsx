@@ -26,6 +26,7 @@ const StockPage = lazy(() => import("@/modules/admin/pages/StockPage"));
 const StockHistoryPage = lazy(() => import("@/modules/admin/pages/StockHistoryPage"));
 const EmployeesPage = lazy(() => import("@/modules/admin/pages/EmployeesPage"));
 const ReceiptPage = lazy(() => import("@/pages/ReceiptPage"));
+const OfflineReceiptPage = lazy(() => import("@/pages/OfflineReceiptPage"));
 const CashClosePrintPage = lazy(() => import("@/pages/CashClosePrintPage"));
 const QuotePrintPage = lazy(() => import("@/pages/QuotePrintPage"));
 const SupplierReturnPrintPage = lazy(() => import("@/pages/SupplierReturnPrintPage"));
@@ -94,6 +95,13 @@ function AppRoutes() {
       } />
       
       {/* Fuera del menú lateral para que la impresión salga limpia. */}
+      <Route path="/comprobante/sin-conexion/:clientId" element={
+        <ProtectedRoute>
+          <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
+            <OfflineReceiptPage />
+          </Suspense>
+        </ProtectedRoute>
+      } />
       <Route path="/comprobante/:id" element={
         <ProtectedRoute>
           <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>

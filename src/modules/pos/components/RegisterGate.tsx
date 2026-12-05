@@ -2,6 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Monitor, Lock, CircleCheck } from "lucide-react";
 import { apiClient } from "@/api";
 import { useApp } from "@/state/AppContext";
+import { useOnline } from "@/offline/connectivity";
 import { formatCurrency, formatDateTime } from "@/utils/format";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,9 @@ export default function RegisterGate({ children }: { children: React.ReactNode }
     queryFn: () => apiClient.getOpenSessions(selectedBranch!.id),
     enabled: !!selectedBranch && !selectedCashRegister,
   });
+  // Sin conexión la consulta queda en pausa: se muestran las cajas guardadas igual.
+  const online = useOnline();
+  const loading = open.isPending && open.fetchStatus !== "paused" && online;
 
   if (selectedCashRegister) return <>{children}</>;
 
@@ -30,14 +34,17 @@ export default function RegisterGate({ children }: { children: React.ReactNode }
           <CardDescription>Para vender, registrar movimientos o cerrar necesitas una caja de {selectedBranch?.name}.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-2">
-          {open.isPending && <p role="status" className="text-sm text-muted-foreground">Cargando cajas…</p>}
-          {open.isError && (
+          {loading && <p role="status" className="text-sm text-muted-foreground">Cargando cajas…</p>}
+          {!online && (
+            <p className="text-sm text-muted-foreground">Sin conexión: no se puede ver quién tiene cada caja abierta. Elige la tuya.</p>
+          )}
+          {online && open.isError && (
             <p role="alert" className="text-sm text-destructive">
               No se pudo cargar qué cajas están abiertas. Revisa la conexión y toca «Actualizar».
             </p>
           )}
-          {!open.isPending && active.length === 0 && <p className="text-sm text-muted-foreground">Esta sucursal no tiene cajas activas.</p>}
-          {!open.isPending && active.map((r) => {
+          {!loading && active.length === 0 && <p className="text-sm text-muted-foreground">Esta sucursal no tiene cajas activas.</p>}
+          {!loading && active.map((r) => {
             const session = open.data?.find((s) => s.cashRegisterId === r.id);
             const mine = session?.userId === auth.user?.id;
             return (
@@ -49,7 +56,7 @@ export default function RegisterGate({ children }: { children: React.ReactNode }
               >
                 <div className="min-w-0">
                   <p className="font-medium">{r.name}</p>
-                  {!session && <p className="text-sm text-muted-foreground">Cerrada · puedes abrirla</p>}
+                  {!session && open.data && <p className="text-sm text-muted-foreground">Cerrada · puedes abrirla</p>}
                   {session && mine && <p className="text-sm text-success flex items-center gap-1"><CircleCheck className="h-4 w-4" aria-hidden="true" />Abierta por ti</p>}
                   {session && !mine && (
                     <p className="text-sm text-muted-foreground flex items-center gap-1">

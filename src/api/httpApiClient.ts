@@ -13,11 +13,42 @@ const RAW_API_BASE = (import.meta.env.VITE_API_BASE_URL as string | undefined)?.
 export const API_ORIGIN = (RAW_API_BASE || "http://localhost:3000").replace(/\/+$/, "").replace(/\/api\/v1$/, "");
 const API_BASE = `${API_ORIGIN}/api/v1`;
 import { needsRefresh } from "@/utils/session";
+import { markReachable } from "@/offline/connectivity";
 
 const TOKEN_STORAGE_KEY = "auth_token";
 
 class HttpError extends Error {
   constructor(message: string, public status: number, public payload?: unknown) { super(message); }
+}
+
+/** Respuestas del proxy de Render cuando la API no está (reinicio, deploy): como sin conexión. */
+const GATEWAY_STATUSES = new Set([502, 503, 504]);
+
+/**
+ * El pedido no llegó o no se supo si llegó (sin internet, servidor caído o sin respuesta a
+ * tiempo). Una venta en esa situación se guarda en el equipo y se reintenta con la misma clave.
+ */
+export function isOfflineError(err: unknown): boolean {
+  return err instanceof HttpError && (err.status === 0 || GATEWAY_STATUSES.has(err.status));
+}
+
+/** Código HTTP de un error de la API (0 = no hubo respuesta); undefined si no vino de la API. */
+export function errorStatus(err: unknown): number | undefined {
+  return err instanceof HttpError ? err.status : undefined;
+}
+
+/** ¿Responde la API? (GET /health, 5 s). Lo usa el modo sin conexión para saber cuándo volvió. */
+export async function pingApi(): Promise<boolean> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5_000);
+  try {
+    const res = await fetch(`${API_ORIGIN}/health`, { cache: "no-store", signal: controller.signal });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 /** Primer mensaje legible de un error de validación (zod `flatten()`), para no mostrar "Error 422". */
@@ -46,7 +77,7 @@ export function maybeRefresh(token: string) {
     .finally(() => { refreshing = null; });
 }
 
-async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
+async function request<T>(path: string, options: RequestInit = {}, timeoutMs?: number): Promise<T> {
   const token = localStorage.getItem(TOKEN_STORAGE_KEY);
   const headers: Record<string, string> = {
     ...(options.body != null ? { "Content-Type": "application/json" } : {}),
@@ -57,11 +88,18 @@ async function request<T>(path: string, options: RequestInit = {}): Promise<T> {
     throw new HttpError("Falta VITE_API_BASE_URL en el build. En Vercel: Settings > Environment Variables, agrégala y vuelve a desplegar.", 0);
   }
   let res: Response;
+  // Un pedido sin respuesta en `timeoutMs` se corta y cuenta como sin conexión.
+  const controller = timeoutMs ? new AbortController() : null;
+  const timer = controller ? window.setTimeout(() => controller.abort(), timeoutMs) : undefined;
   try {
-    res = await fetch(`${API_BASE}${path}`, { ...options, headers });
+    res = await fetch(`${API_BASE}${path}`, { ...options, headers, ...(controller ? { signal: controller.signal } : {}) });
   } catch {
+    markReachable(false);
     throw new HttpError("No se pudo conectar con el servidor. Si es la primera vez en un rato, está despertando (hasta ~1 min): reintenta. Si persiste, revisa CORS_ORIGINS en Render.", 0);
+  } finally {
+    window.clearTimeout(timer);
   }
+  markReachable(!GATEWAY_STATUSES.has(res.status));
   // Sesión vencida, revocada o invalidada por cambio de contraseña: avisar a la app
   // para que vuelva al login en vez de quedar con una UI "logueada" que no funciona.
   // El login fallido también es 401, pero ahí no hay sesión que cerrar.
@@ -216,9 +254,14 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   createSale(
     branchId: string, sessionId: string, customerId: string | null, docType: DocumentType,
     lines: Omit<SalesLine, "id" | "salesDocumentId">[], payments: Omit<Payment, "id" | "salesDocumentId" | "cashSessionId" | "createdAt">[],
-    discountReason?: string, discountApprovalId?: string, quoteId?: string,
+    discountReason?: string, discountApprovalId?: string, quoteId?: string, options?: import('@/types').SaleOptions,
   ): Promise<{ document: SalesDocument; dteRequest: DTERequest }> {
-    return post("/sales", { branchId, sessionId, customerId, docType, lines, payments, discountReason, discountApprovalId, quoteId });
+    // Con 20 s sin respuesta la caja deja de esperar y guarda la venta para reintentarla
+    // con la misma clave (si sí llegó, el servidor devuelve la misma venta).
+    return request("/sales", {
+      method: "POST",
+      body: JSON.stringify({ branchId, sessionId, customerId, docType, lines, payments, discountReason, discountApprovalId, quoteId, clientId: options?.clientId, offlineAt: options?.offlineAt }),
+    }, 20_000);
   }
   getPosSettings(): Promise<import('@/types').PosSettings> { return get("/settings/pos"); }
   getDiscountApprovers(branchId: string): Promise<import('@/types').DiscountApprover[]> { return get(`/discount-approvers${qs({ branchId })}`); }

@@ -10,7 +10,10 @@ import {
 import { useQuery } from "@tanstack/react-query";
 import { useNavigate } from "react-router-dom";
 import { useApp } from "@/state/AppContext";
-import { apiClient } from "@/api";
+import { apiClient, isOfflineError } from "@/api";
+import { useOnline } from "@/offline/connectivity";
+import { newClientId, queueSale, type PendingSale } from "@/offline/outbox";
+import { loadPosSnapshot, savePosSnapshot, type PosSnapshot } from "@/offline/posSnapshot";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -34,7 +37,7 @@ import { isGenericGroupName } from "@/utils/variantGroups";
 import CashCounter from "@/components/CashCounter";
 import { takePendingQuote } from "@/utils/quotes";
 import { cartPromotions, promotionsFor } from "@/utils/promotions";
-import type { ActivePromotion } from "@/types";
+import type { ActivePromotion, PosSettings } from "@/types";
 import { type CountDraft, countTotal, draftToCount } from "@/utils/cash";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
@@ -105,6 +108,8 @@ type BranchStockRow = {
 
 type QuickCommand = { qty: number; text: string } | null;
 
+const OFFLINE_APPROVAL = "Sin conexión no se puede pedir la autorización del encargado: quita o baja el descuento.";
+
 export default function POSPage() {
   const { currentSession, selectedCashRegister, setCurrentSession, setSelectedCashRegister, auth, branches } = useApp();
   const foreignSession = !!currentSession && currentSession.userId !== auth.user?.id;
@@ -115,6 +120,10 @@ export default function POSPage() {
   });
   const ownerName = openSessions.data?.find((s) => s.id === currentSession?.id)?.userName;
   const navigate = useNavigate();
+  // Sin conexión la caja sigue vendiendo con lo guardado en el equipo (ver offline/).
+  const online = useOnline();
+  const [company, setCompany] = useState<PosSettings["company"] | null>(null);
+  const [dataVersion, setDataVersion] = useState(0);
 
   const [initialFund, setInitialFund] = useState("50000");
   // Fondo inicial contado por billetes (opcional): se guarda el detalle con la sesión.
@@ -158,9 +167,6 @@ export default function POSPage() {
   };
   // Tope de descuento: solo el cajero tiene; encargado y admin no (null = sin tope).
   const discountCap = auth.user?.role === "CASHIER" ? cashierCapPct : null;
-  useEffect(() => {
-    apiClient.getPosSettings().then((s) => setCashierCapPct(s.maxCashierDiscountPct)).catch(() => setCashierCapPct(0));
-  }, []);
   /** ¿La autorización vigente cubre este exceso? Con medio minuto de margen antes de que venza. */
   const approvalCovers = (excess: number) =>
     excess === 0 || (!!approval && approval.maxExcess >= excess && Date.parse(approval.expiresAt) - Date.now() > 30_000);
@@ -187,6 +193,7 @@ export default function POSPage() {
   /** Cierra el diálogo de descuento y pide al encargado que autorice esa regla. */
   const requestApprovalFor = (target: DiscountTarget, rule: DiscountRule, why: string) => {
     if (discountCap == null) return;
+    if (!online) { toast.error(OFFLINE_APPROVAL); return; }
     const priced = priceWith(target, rule);
     const name = target.kind === "cart" ? "" : (() => {
       const l = cart.lines.find((x) => x.variantId === target.variantId);
@@ -204,6 +211,7 @@ export default function POSPage() {
     if (cart.lines.length === 0) return;
     const excess = discountCap == null ? 0 : cashierExcess(cart, discountCap);
     if (!approvalCovers(excess)) {
+      if (!online) { toast.error(OFFLINE_APPROVAL); return; }
       setApprovalRequest({ summary: `Los descuentos de esta venta suman −${formatCurrency(cart.discountTotal)}`, excess, reason: discountReason, thenPay: true });
       return;
     }
@@ -286,64 +294,90 @@ export default function POSPage() {
     }
   };
 
-  // Cargar datos base al abrir sesión
+  // Cargar datos base al abrir sesión. Con conexión se guarda una copia en el equipo; sin
+  // conexión la caja vende con esa copia (productos, precios, stock, clientes, promociones).
   useEffect(() => {
     if (!currentSession || !selectedCashRegister) return;
+    const branchId = selectedCashRegister.branchId;
+    let cancelled = false;
+
+    const apply = (data: PosSnapshot) => {
+      setPromos(data.promotions);
+      setTiers(data.tiers);
+      setCashierCapPct(data.settings?.maxCashierDiscountPct ?? 0);
+      setCompany(data.settings?.company ?? null);
+      const pMap = new Map<string, number>();
+      data.prices.forEach((x) => pMap.set(x.variantId, x.price));
+      setPriceMap(pMap);
+      // En el POS solo lo que se puede vender aquí (con precio en la lista del local).
+      setVariants(data.variants.filter((x) => pMap.has(x.id)));
+      const sMap = new Map<string, number>();
+      data.stock.forEach((x) => sMap.set(x.variantId, x.quantity));
+      setStockMap(sMap);
+      setCustomers([...data.customers]);
+      setEmployees(data.employees);
+      const general =
+        data.customers.find((c) => c.rut === "66666666-6") ??
+        data.customers.find((c) => c.name.toLowerCase().includes("general")) ??
+        data.customers[0] ??
+        null;
+      // Al recargar (volvió internet) se mantiene el cliente elegido.
+      setSelectedCustomer((prev) => (prev && data.customers.find((c) => c.id === prev.id)) || general);
+      setCart((prev) => recalculateCart(prev.lines, data.tiers));
+    };
 
     (async () => {
+      let data: PosSnapshot | undefined;
       try {
-        const [v, t, vp, st, cs, emps, lists, pr] = await Promise.all([
-          apiClient.getVariants(selectedCashRegister.branchId, { assortment: true }),
+        const [v, t, vp, st, cs, emps, lists, pr, settings] = await Promise.all([
+          apiClient.getVariants(branchId, { assortment: true }),
           apiClient.getWholesaleTiers(),
           apiClient.getVariantPrices(),
-          apiClient.getStock(selectedCashRegister.branchId),
+          apiClient.getStock(branchId),
           apiClient.getCustomers(),
-          apiClient.getEmployees(selectedCashRegister.branchId),
+          apiClient.getEmployees(branchId),
           apiClient.getPriceLists(),
           // Sin promociones (o si fallan) la caja sigue vendiendo normal.
-          apiClient.getActivePromotions(selectedCashRegister.branchId).catch(() => [] as ActivePromotion[]),
+          apiClient.getActivePromotions(branchId).catch(() => [] as ActivePromotion[]),
+          apiClient.getPosSettings().catch(() => null),
         ]);
-        setPromos(pr);
-
-        setTiers(t);
-
         // Precios de la lista de este local (Tecnología, Minimarket…). Solo se venden
         // productos con precio en esa lista; el servidor valida lo mismo.
-        const normalPriceListId = branchPriceListId(branches.find(b => b.id === selectedCashRegister.branchId), lists);
-        const pMap = new Map<string, number>();
-        (vp as VariantPrice[])
-          .filter((x) => x.priceListId === normalPriceListId)
-          .forEach((x) => pMap.set(x.variantId, x.price));
-        setPriceMap(pMap);
-        // En el POS solo lo que se puede vender aquí (con precio en la lista del local).
-        setVariants(v.filter((x) => pMap.has(x.id)));
-
-        // stock en sucursal actual
-        const sMap = new Map<string, number>();
-        (st as Stock[]).forEach((s) => sMap.set(s.variantId, s.quantity));
-        setStockMap(sMap);
-
-        // clientes
-        setCustomers([...cs]);
-        // Empleados
-        setEmployees(emps);
-
-        const general =
-          cs.find((c) => c.rut === "66666666-6") ??
-          cs.find((c) =>
-            c.name.toLowerCase().includes("general")
-          ) ??
-          cs[0] ??
-          null;
-        setSelectedCustomer(general);
-
-        setCart((prev) => recalculateCart(prev.lines, t));
+        const listId = branchPriceListId(branches.find((b) => b.id === branchId), lists);
+        data = {
+          savedAt: new Date().toISOString(), variants: v, tiers: t, prices: (vp as VariantPrice[]).filter((x) => x.priceListId === listId),
+          stock: st as Stock[], customers: cs, employees: emps, priceLists: lists, promotions: pr, settings,
+        };
+        void savePosSnapshot(branchId, data);
       } catch (e) {
-        console.error(e);
-        toast.error("No se pudieron cargar datos de POS");
+        if (!isOfflineError(e)) {
+          console.error(e);
+          toast.error("No se pudieron cargar datos de POS");
+          return;
+        }
+        data = await loadPosSnapshot(branchId);
+        if (cancelled) return;
+        if (!data) {
+          toast.error("Sin conexión y sin datos guardados en este equipo: la caja necesita internet la primera vez.");
+          return;
+        }
+        toast.warning(`Sin conexión: la caja usa los productos, precios y stock guardados el ${formatDateTime(data.savedAt)}`, { duration: 8000 });
       }
+      if (!cancelled) apply(data);
     })();
-  }, [currentSession, selectedCashRegister]);
+    return () => { cancelled = true; };
+  }, [currentSession, selectedCashRegister, dataVersion]);
+
+  // Al volver internet se recargan productos, precios y stock (tras unos segundos, para que
+  // primero se envíen las ventas hechas sin conexión).
+  const wasOnline = useRef(online);
+  useEffect(() => {
+    const came = online && !wasOnline.current;
+    wasOnline.current = online;
+    if (!came) return;
+    const t = window.setTimeout(() => setDataVersion((n) => n + 1), 5000);
+    return () => window.clearTimeout(t);
+  }, [online]);
 
   // Cotización mandada desde /cotizaciones: se carga una vez, con los precios y el stock de hoy.
   useEffect(() => {
@@ -876,6 +910,7 @@ export default function POSPage() {
     // autorización): se vuelve a pedir antes de registrar la venta.
     const excess = discountCap == null ? 0 : cashierExcess(cart, discountCap);
     if (!approvalCovers(excess)) {
+      if (!online) { toast.error(OFFLINE_APPROVAL); return; }
       setApprovalRequest({ summary: `Los descuentos de esta venta suman −${formatCurrency(cart.discountTotal)}`, excess, reason: discountReason, thenPay: true });
       return;
     }
@@ -885,6 +920,17 @@ export default function POSPage() {
       toast.error("Los pagos no cubren el total de la venta");
       return;
     }
+
+    // Clave de la venta: si la respuesta no llega, se reintenta con la misma y no se duplica.
+    const clientId = newClientId();
+    const soldAt = new Date().toISOString();
+    const soldLines = cart.lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity }));
+    // Lo vendido se descuenta del stock que muestra la caja (con o sin conexión).
+    const takeFromStock = () => setStockMap((prev) => {
+      const next = new Map(prev);
+      for (const l of soldLines) if (next.has(l.variantId)) next.set(l.variantId, (next.get(l.variantId) ?? 0) - l.quantity);
+      return next;
+    });
 
     try {
       const lines = cart.lines.map((l) => ({
@@ -906,18 +952,62 @@ export default function POSPage() {
       }));
 
       const customerId = selectedCustomer ? selectedCustomer.id : null;
+      const reason = cart.discountTotal > 0 ? discountReason : undefined;
+      const approvalId = excess > 0 ? approval?.id : undefined;
 
-      const { document: sale } = await apiClient.createSale(
-        selectedCashRegister.branchId,
-        currentSession.id,
-        customerId,
-        docType,
-        lines,
-        payments,
-        cart.discountTotal > 0 ? discountReason : undefined,
-        excess > 0 ? approval?.id : undefined,
-        quoteRef?.id
-      );
+      // Sin conexión (o sin respuesta): la venta queda en el equipo y se envía sola después.
+      const saveOffline = async () => {
+        const branch = branches.find((b) => b.id === selectedCashRegister.branchId);
+        const pending: PendingSale = {
+          clientId, userId: auth.user!.id, userName: auth.user!.name, branchId: selectedCashRegister.branchId,
+          sessionId: currentSession.id, registerName: selectedCashRegister.name,
+          customerId, customer: selectedCustomer ? { name: selectedCustomer.name, rut: selectedCustomer.rut } : null,
+          docType, lines, payments, discountReason: reason, discountApprovalId: approvalId, quoteId: quoteRef?.id,
+          soldAt, total: cart.total, discountTotal: cart.discountTotal,
+          receipt: {
+            company: company ?? null,
+            branch: { name: branch?.name ?? "", address: branch?.address ?? "" },
+            lines: cart.lines.map((l) => ({
+              name: l.variant.name && l.variant.name !== "Única" && l.variant.product ? `${l.variant.product.name} · ${l.variant.name}` : l.variant.product?.name ?? l.variant.name,
+              sku: l.variant.sku, quantity: l.quantity, unitPrice: l.unitPrice, subtotal: l.subtotal, priceSource: l.priceSource,
+              discountAmount: l.discountAmount, promotionName: l.promoName, warrantyMonths: l.variant.product?.warrantyMonths ?? undefined,
+            })),
+          },
+          status: "pending", attempts: 0,
+        };
+        try {
+          await queueSale(pending);
+        } catch {
+          toast.error("Sin conexión y no se pudo guardar la venta en este equipo. Anótala a mano y vuelve a intentar.");
+          return;
+        }
+        takeFromStock();
+        toast.warning("Venta guardada sin conexión: se registrará sola cuando vuelva internet.", {
+          action: { label: "Comprobante", onClick: () => navigate(`/comprobante/sin-conexion/${clientId}`) },
+          duration: 10000,
+        });
+        clearCart();
+        setMobilePanel("products");
+      };
+      if (!online) {
+        await saveOffline();
+        return;
+      }
+
+      let sale;
+      try {
+        ({ document: sale } = await apiClient.createSale(
+          selectedCashRegister.branchId, currentSession.id, customerId, docType, lines, payments,
+          reason, approvalId, quoteRef?.id, { clientId },
+        ));
+      } catch (e) {
+        if (isOfflineError(e)) {
+          await saveOffline();
+          return;
+        }
+        throw e;
+      }
+      takeFromStock();
 
       toast.success("Venta registrada correctamente", {
         action: { label: "Comprobante", onClick: () => navigate(`/comprobante/${sale.id}`) },
@@ -1639,7 +1729,7 @@ export default function POSPage() {
         total={cart.total}
         onCancel={() => setPaymentOpen(false)}
         onConfirm={handleConfirmPayment}
-        account={fiado}
+        account={online ? fiado : null}
       />
 
       {selectedCashRegister && (

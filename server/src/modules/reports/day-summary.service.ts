@@ -39,7 +39,7 @@ export class DaySummaryService {
     const dayOnly = { gte: new Date(`${date}T00:00:00Z`), lt: new Date(`${nextDay(date)}T00:00:00Z`) };
     const issuedSales = { branchId, status: 'ISSUED' as const, docType: { not: 'CREDIT_NOTE' as const }, createdAt: created };
 
-    const [branch, sales, byCategory, byProduct, taxByType, lineDiscounts, voided, cashierRows, sessions, movements, expenses, account, purchases, losses] = await Promise.all([
+    const [branch, sales, byCategory, byProduct, taxByType, lineDiscounts, voided, cashierRows, sessions, movements, expenses, account, purchases, losses, offline] = await Promise.all([
       this.prisma.branch.findUniqueOrThrow({ where: { id: branchId }, select: { name: true } }),
       this.reports.getSalesReport(branchId, { from: date, to: date, limit: 0 }),
       this.reports.getProfitReport([branchId], date, date, 'category'),
@@ -64,6 +64,11 @@ export class DaySummaryService {
       this.prisma.stockLoss.findMany({
         where: { branchId, createdAt: created, voidedAt: null },
         include: { variant: { select: { name: true, product: { select: { name: true } } } } }, orderBy: { createdAt: 'asc' },
+      }),
+      // Ventas hechas sin conexión (llegaron al volver internet) y lo que no calzó en ellas.
+      this.prisma.salesDocument.findMany({
+        where: { branchId, createdAt: created, offlineAt: { not: null } },
+        select: { id: true, folio: true, total: true, offlineIssues: true }, orderBy: { createdAt: 'asc' },
       }),
     ]);
 
@@ -114,6 +119,12 @@ export class DaySummaryService {
       account: { charged: Math.round(sum('CHARGE')), paid: Math.round(Math.abs(sum('PAYMENT'))) },
       purchases: { count: purchases._count._all, total: Math.round(Number(purchases._sum.total ?? 0)) },
       losses: lossSummary(losses),
+      offline: {
+        count: offline.length,
+        total: Math.round(offline.reduce((t, d) => t + Number(d.total), 0)),
+        toReview: offline.filter((d) => Array.isArray(d.offlineIssues) && d.offlineIssues.length)
+          .map((d) => ({ id: d.id, folio: d.folio ?? undefined, total: Number(d.total), issues: d.offlineIssues as string[] })),
+      },
     };
   }
 }

@@ -562,6 +562,12 @@ model SalesDocument {
   discountReason String?
   createdAt     DateTime       @default(now())
   createdBy     String
+  /// Clave que genera la caja para no registrar dos veces la misma venta (reintentos, ventas sin conexión).
+  clientId      String?        @unique
+  /// Hora en que se hizo una venta sin conexión (createdAt queda en esa hora; se registró al volver internet).
+  offlineAt     DateTime?
+  /// Lo que no calzó al registrar una venta sin conexión (precio distinto, stock que no alcanzaba…), para revisar.
+  offlineIssues Json?
 
   branch      Branch      @relation(fields: [branchId], references: [id])
   cashSession CashSession @relation(fields: [cashSessionId], references: [id])

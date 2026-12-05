@@ -1,8 +1,9 @@
-import React, { createContext, useContext, useState, useCallback, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react';
 import { toast } from 'sonner';
 import { needsRefresh } from '@/utils/session';
 import type { User, AuthState, Branch, CashRegister, CashSession } from '@/types';
-import { apiClient } from '@/api';
+import { apiClient, isOfflineError } from '@/api';
+import { kvDelete, kvGet, kvSet } from '@/offline/store';
 
 interface AppContextType {
   // Auth
@@ -97,22 +98,43 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const [selectedBranch, setSelectedBranch] = useState<Branch | null>(null);
   const [cashRegisters, setCashRegisters] = useState<CashRegister[]>([]);
   const [selectedCashRegister, setSelectedCashRegister] = useState<CashRegister | null>(null);
-  const [currentSession, setCurrentSession] = useState<CashSession | null>(null);
+  const [currentSession, setSessionState] = useState<CashSession | null>(null);
   const [isLoading, setIsLoading] = useState(false);
+
+  // Sin conexión, sucursales, cajas y la sesión de caja salen de lo último guardado en este
+  // equipo (base local), para que la caja siga vendiendo aunque se recargue la página.
+  // Abrir o cerrar la caja (POS, Cierre de caja) también actualiza lo guardado.
+  const sessionRef = useRef<CashSession | null>(null);
+  useEffect(() => { sessionRef.current = currentSession; }, [currentSession]);
+  const setCurrentSession = useCallback((session: CashSession | null) => {
+    const prev = sessionRef.current;
+    sessionRef.current = session;
+    setSessionState(session);
+    if (session) kvSet(`session:${session.cashRegisterId}`, session).catch(() => undefined);
+    else if (prev) kvDelete(`session:${prev.cashRegisterId}`).catch(() => undefined);
+  }, []);
 
 
   // Load branches on auth; restaura la última sucursal usada en este navegador
   // (si el usuario aún tiene acceso), para que recargar no pida elegirla de nuevo.
+  const userId = auth.user?.id;
   useEffect(() => {
     if (auth.isAuthenticated) {
-      apiClient.getBranches().then((list) => {
+      const apply = (list: Branch[]) => {
         setBranches(list);
         const saved = readPref(BRANCH_PREF);
         const restored = list.find((b) => b.id === saved);
         if (restored) setSelectedBranch((current) => current ?? restored);
+      };
+      apiClient.getBranches().then((list) => {
+        apply(list);
+        kvSet(`branches:${userId}`, list).catch(() => undefined);
+      }).catch(async (err) => {
+        const cached = isOfflineError(err) ? await kvGet<Branch[]>(`branches:${userId}`).catch(() => undefined) : undefined;
+        if (cached) apply(cached);
       });
     }
-  }, [auth.isAuthenticated]);
+  }, [auth.isAuthenticated, userId]);
 
   // Load cash registers when branch changes. Al cajero se le restaura la última caja;
   // admin y encargado entran sin caja y la eligen solo si van a vender.
@@ -121,12 +143,20 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     if (selectedBranch) {
       writePref(BRANCH_PREF, selectedBranch.id);
       setSelectedCashRegister(null);
-      setCurrentSession(null);
-      apiClient.getCashRegisters(selectedBranch.id).then((list) => {
+      setSessionState(null);
+      const branchId = selectedBranch.id;
+      const apply = (list: CashRegister[]) => {
         setCashRegisters(list);
         if (!restoreRegister) return;
         const restored = list.find((r) => r.id === readPref(REGISTER_PREF));
         if (restored) setSelectedCashRegister(restored);
+      };
+      apiClient.getCashRegisters(branchId).then((list) => {
+        apply(list);
+        kvSet(`registers:${branchId}`, list).catch(() => undefined);
+      }).catch(async (err) => {
+        const cached = isOfflineError(err) ? await kvGet<CashRegister[]>(`registers:${branchId}`).catch(() => undefined) : undefined;
+        if (cached) apply(cached);
       });
     }
   }, [selectedBranch, restoreRegister]);
@@ -138,9 +168,18 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   // Check for existing session when register changes
   useEffect(() => {
     if (selectedCashRegister) {
-      apiClient.getCurrentSession(selectedCashRegister.id).then(setCurrentSession);
+      const registerId = selectedCashRegister.id;
+      apiClient.getCurrentSession(registerId).then((session) => {
+        setSessionState(session);
+        if (session) kvSet(`session:${registerId}`, session).catch(() => undefined);
+        else kvDelete(`session:${registerId}`).catch(() => undefined);
+      }).catch(async (err) => {
+        if (!isOfflineError(err)) return;
+        const cached = await kvGet<CashSession>(`session:${registerId}`).catch(() => undefined);
+        setSessionState(cached?.status === 'OPEN' ? cached : null);
+      });
     } else {
-      setCurrentSession(null);
+      setSessionState(null);
     }
   }, [selectedCashRegister]);
 
@@ -163,7 +202,7 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
     setAuth({ user: null, token: null, isAuthenticated: false });
     setSelectedBranch(null);
     setSelectedCashRegister(null);
-    setCurrentSession(null);
+    setSessionState(null);
     localStorage.removeItem('auth_token');
   }, []);
 
@@ -228,7 +267,9 @@ export function AppProvider({ children }: { children: React.ReactNode }) {
   const refreshSession = useCallback(async () => {
     if (selectedCashRegister) {
       const session = await apiClient.getCurrentSession(selectedCashRegister.id);
-      setCurrentSession(session);
+      setSessionState(session);
+      if (session) kvSet(`session:${selectedCashRegister.id}`, session).catch(() => undefined);
+      else kvDelete(`session:${selectedCashRegister.id}`).catch(() => undefined);
     }
   }, [selectedCashRegister]);
 

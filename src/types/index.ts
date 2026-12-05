@@ -12,6 +12,8 @@ export interface Company {
 /** Ajustes que el POS necesita (cualquier usuario). */
 export interface PosSettings {
   maxCashierDiscountPct: number;
+  /** Datos del comprobante (para imprimir ventas hechas sin conexión). */
+  company?: { name: string; rut: string; address: string };
 }
 
 /** Encargado o admin del local que puede autorizar un descuento sobre el tope del cajero. */
@@ -564,6 +566,16 @@ export interface SalesDocument {
   discountReason?: string;
   createdAt: string;
   createdBy: string;
+  /** Venta hecha sin conexión: hora real de la venta (se registró al volver internet). */
+  offlineAt?: string;
+  /** Lo que no calzó al registrar la venta sin conexión (precio distinto, stock…), para revisar. */
+  offlineIssues?: string[];
+}
+
+/** Clave de idempotencia de la caja y, si la venta se hizo sin conexión, su hora real. */
+export interface SaleOptions {
+  clientId?: string;
+  offlineAt?: string;
 }
 
 export interface SalesLine {
@@ -1216,6 +1228,8 @@ export interface DaySummary {
   purchases: { count: number; total: number };
   /** Mermas del día no anuladas, a costo; `items` son las 10 de más valor. */
   losses?: { count: number; value: number; withoutCost: number; items: { productName: string; quantity: number; reason: StockLossReason; value: number | null }[] };
+  /** Ventas hechas sin conexión ese día y las que tienen algo para revisar (precio distinto, stock…). */
+  offline?: { count: number; total: number; toReview: { id: string; folio?: string; total: number; issues: string[] }[] };
 }
 
 // ============ Garantías ============

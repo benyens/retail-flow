@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from "react";
-import { apiClient } from "@/api";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { apiClient, isOfflineError } from "@/api";
+import { usePendingSales } from "@/offline/outbox";
 import { Link } from "react-router-dom";
 import { useApp } from "@/state/AppContext";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,7 +37,7 @@ interface SalesHistoryPageProps {
 }
 
 export default function SalesHistoryPage({ mode = "sales" }: SalesHistoryPageProps) {
-  const { selectedCashRegister, auth } = useApp();
+  const { selectedCashRegister, selectedBranch, branches: knownBranches, auth } = useApp();
   const canManageSales = auth.user?.role === "ADMIN" || auth.user?.role === "MANAGER";
 
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -49,6 +50,10 @@ export default function SalesHistoryPage({ mode = "sales" }: SalesHistoryPagePro
   const [searchRut, setSearchRut] = useState("");
 
   const [loading, setLoading] = useState(false);
+  // Ventas hechas sin conexión en este equipo que todavía no llegan al sistema.
+  const pendingHere = usePendingSales().filter((s) => s.branchId === selectedBranchId);
+  const knownBranchesRef = useRef(knownBranches);
+  knownBranchesRef.current = knownBranches;
 
   const [creditNoteSaleId, setCreditNoteSaleId] = useState<string | null>(null);
 
@@ -76,8 +81,11 @@ export default function SalesHistoryPage({ mode = "sales" }: SalesHistoryPagePro
         }))
       );
     } catch (e) {
-      console.error(e);
-      toast.error("No se pudieron cargar las ventas");
+      // Sin conexión ya lo dice el aviso de arriba; aquí se ven igual las ventas del equipo.
+      if (!isOfflineError(e)) {
+        console.error(e);
+        toast.error("No se pudieron cargar las ventas");
+      }
     } finally {
       setLoading(false);
     }
@@ -85,16 +93,17 @@ export default function SalesHistoryPage({ mode = "sales" }: SalesHistoryPagePro
 
   useEffect(() => {
     (async () => {
-      const bs = await apiClient.getBranches();
+      // Sin conexión, las sucursales que la app ya tiene guardadas.
+      const bs = await apiClient.getBranches().catch(() => knownBranchesRef.current);
       setBranches(bs);
       const initialId =
-        selectedCashRegister?.branchId ?? (bs.length ? bs[0].id : null);
+        selectedCashRegister?.branchId ?? selectedBranch?.id ?? (bs.length ? bs[0].id : null);
       setSelectedBranchId(initialId);
       if (initialId) {
         await loadData(initialId);
       }
     })();
-  }, [selectedCashRegister?.branchId]);
+  }, [selectedCashRegister?.branchId, selectedBranch?.id]);
 
   const isReturnOrVoid = (doc: SalesDocument) =>
     doc.docType === "CREDIT_NOTE" || doc.status === "VOID_INTERNAL";
@@ -240,7 +249,25 @@ export default function SalesHistoryPage({ mode = "sales" }: SalesHistoryPagePro
           </div>
         </CardHeader>
 
-        <CardContent>
+        <CardContent className="space-y-3">
+          {mode === "sales" && pendingHere.length > 0 && (
+            <div className="rounded-md border border-warning/40 bg-warning/10 p-3 text-sm space-y-2">
+              <p className="font-medium">Hechas sin conexión en este equipo, por registrar ({pendingHere.length})</p>
+              <ul className="space-y-1">
+                {pendingHere.map((s) => (
+                  <li key={s.clientId} className="flex flex-wrap items-center gap-2">
+                    <span className="tabular-nums">{formatDateTime(s.soldAt)}</span>
+                    <span className="text-muted-foreground">{s.userName} · {s.registerName}</span>
+                    {s.status === "error" && <span className="font-medium text-destructive">Rechazada: {s.lastError}</span>}
+                    <span className="ml-auto font-medium tabular-nums">{formatCurrency(s.total)}</span>
+                    <Button asChild variant="outline" size="sm" className="h-8">
+                      <Link to={`/comprobante/sin-conexion/${s.clientId}`}>Comprobante</Link>
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           {loading ? (
             <p className="text-sm text-muted-foreground">Cargando ventas…</p>
           ) : filteredSales.length === 0 ? (
@@ -261,9 +288,10 @@ export default function SalesHistoryPage({ mode = "sales" }: SalesHistoryPagePro
                     </div>
                     <div className="text-right shrink-0">
                       <p className="font-semibold tabular-nums">{formatCurrency(doc.total)}</p>
-                      <p className="text-xs text-muted-foreground">{statusLabel(doc.status)}</p>
+                      <p className="text-xs text-muted-foreground">{statusLabel(doc.status)}{doc.offlineAt ? " · sin conexión" : ""}</p>
                     </div>
                   </div>
+                  {doc.offlineIssues && <p className="text-xs"><span className="font-semibold">Revisar:</span> {doc.offlineIssues.join("; ")}</p>}
                   <div className="flex flex-wrap gap-2 justify-end">
                     <Button asChild variant="outline" size="sm" className="h-9"><Link to={`/comprobante/${doc.id}`}>Comprobante</Link></Button>
                     {canManageSales && doc.status === "ISSUED" && doc.docType !== "CREDIT_NOTE" && <>
@@ -307,7 +335,10 @@ export default function SalesHistoryPage({ mode = "sales" }: SalesHistoryPagePro
                       <td className="px-2 py-1 text-right tabular-nums">
                         {formatCurrency(doc.total)}
                       </td>
-                      <td className="px-2 py-1">{statusLabel(doc.status)}</td>
+                      <td className="px-2 py-1">
+                        {statusLabel(doc.status)}{doc.offlineAt ? " · sin conexión" : ""}
+                        {doc.offlineIssues && <p className="max-w-xs"><span className="font-semibold">Revisar:</span> {doc.offlineIssues.join("; ")}</p>}
+                      </td>
                       <td className="px-2 py-1 text-right">
                         <div className="inline-flex gap-1">
                           <Button asChild variant="outline" size="sm" className="h-7 px-2 text-[10px]">

@@ -14,4 +14,11 @@ window.addEventListener("vite:preloadError", (event) => {
   window.location.reload();
 });
 
+// Para que la caja abra sin conexión, el service worker guarda la app (ver vite.config.ts).
+if (import.meta.env.PROD && "serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => undefined);
+  });
+}
+
 createRoot(document.getElementById("root")!).render(<App />);

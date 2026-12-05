@@ -1298,7 +1298,88 @@ try {
     assert.ok(await app.prisma.auditLog.count({ where: { action: { in: ['CREATE_EMPLOYEE_ABSENCE', 'DELETE_EMPLOYEE_ABSENCE', 'VOID_EMPLOYEE_ADVANCE', 'CREATE_PAYROLL_ITEM'] }, userId: { in: [mgrB.user.id, admin.user.id] } } }) >= 8); checks++;
   }
 
-  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas, historial de stock, devoluciones a proveedor, saldo a favor, categorías del catálogo, facturas duplicadas y personal con pre-liquidación)`);
+  // ---------------- Ventas sin conexión e idempotencia ----------------
+  {
+    const imp = await req(admin.token, 'POST', '/catalog/import', { ...base, dryRun: false, rows: [{ row: 2, sku: sku(50), name: `${run} Pan amasado`, price: 1000, stock: 5 }] });
+    assert.equal(imp.created, 1); checks++;
+    const pan = await app.prisma.variant.findUniqueOrThrow({ where: { sku: sku(50) } });
+    const regOff = await app.prisma.cashRegister.create({ data: { branchId: A.id, name: `${run}-off`, code: `${run}-off` } });
+    const so = await req(cashier.token, 'POST', '/cash-sessions', { cashRegisterId: regOff.id, initialFund: 0 }, 201);
+    await app.prisma.cashSession.update({ where: { id: so.id }, data: { openedAt: new Date(Date.now() - 60 * 60_000) } });
+    const sale = (qty: number, price: number, extra: Record<string, unknown> = {}) => ({
+      branchId: A.id, sessionId: so.id, customerId: null, docType: 'BOLETA',
+      lines: [{ variantId: pan.id, variantGroupId: pan.variantGroupId, quantity: qty, unitPrice: price, priceSource: 'NORMAL', discountAmount: 0, subtotal: price * qty }],
+      payments: [{ method: 'CASH', amount: price * qty }], ...extra,
+    });
+    const stockOf = async () => Number((await app.prisma.stock.findUniqueOrThrow({ where: { branchId_variantId: { branchId: A.id, variantId: pan.id } } })).quantity);
+    const expectedOf = async () => Number((await app.prisma.cashSession.findUniqueOrThrow({ where: { id: so.id } })).expectedCash);
+    const post = (token: string, body: object) => app.inject({ method: 'POST', url: '/api/v1/sales', headers: { authorization: `Bearer ${token}` }, payload: body });
+
+    // Reintento con la misma clave (la caja no supo si llegó): una sola venta.
+    const first = await req(cashier.token, 'POST', '/sales', sale(1, 1000, { clientId: `${run}-k1` }), 201);
+    const again = await req(cashier.token, 'POST', '/sales', sale(1, 1000, { clientId: `${run}-k1` }), 201);
+    assert.equal(again.document.id, first.document.id); checks++;
+    assert.equal(await stockOf(), 4); assert.equal(await expectedOf(), 1000); checks += 2;
+    // Dos envíos simultáneos con la misma clave: también una sola.
+    const twin = await Promise.all([0, 1].map(() => post(cashier.token, sale(1, 1000, { clientId: `${run}-k2` }))));
+    assert.deepEqual(twin.map(r => r.statusCode), [201, 201]); assert.equal(twin[0].json().document.id, twin[1].json().document.id); checks += 2;
+    assert.equal(await app.prisma.salesDocument.count({ where: { clientId: `${run}-k2` } }), 1); assert.equal(await stockOf(), 3); checks += 2;
+    // La clave es de quien vendió; una clave mal formada o una venta sin conexión sin clave se rechazan.
+    await req(mgrA.token, 'POST', '/sales', sale(1, 1000, { clientId: `${run}-k1` }), 409);
+    await req(cashier.token, 'POST', '/sales', sale(1, 1000, { clientId: 'corta' }), 422);
+    await req(cashier.token, 'POST', '/sales', sale(1, 1000, { offlineAt: new Date().toISOString() }), 409);
+
+    // Sin conexión, con el precio de antes y más de lo que hay: entra igual y queda anotado.
+    await req(admin.token, 'PUT', '/variant-prices', { variantId: pan.id, priceListId: list.id, price: 1200 });
+    await req(cashier.token, 'POST', '/sales', sale(1, 1000), 409); // en línea, el precio viejo se rechaza
+    const soldAt = new Date(Date.now() - 10 * 60_000).toISOString();
+    const off = await req(cashier.token, 'POST', '/sales', sale(5, 1000, { clientId: `${run}-k3`, offlineAt: soldAt }), 201);
+    assert.equal(off.document.offlineAt, soldAt); assert.equal(off.document.createdAt, soldAt); checks += 2;
+    assert.equal(await stockOf(), -2); assert.equal(await expectedOf(), 2000 + 5000); checks += 2;
+    assert.ok(off.document.offlineIssues.some((m: string) => m.includes('se cobró $1.000 y la lista dice $1.200')), off.document.offlineIssues.join(' | '));
+    assert.ok(off.document.offlineIssues.some((m: string) => m.includes('el stock quedó en -2'))); checks += 2;
+    const mov = await app.prisma.inventoryMovement.findFirstOrThrow({ where: { referenceId: off.document.id } });
+    assert.match(mov.notes ?? '', /^Venta sin conexión de las \d\d:\d\d$/); checks++;
+    assert.ok(await app.prisma.auditLog.findFirst({ where: { action: 'OFFLINE_SALE_ISSUES', entityId: off.document.id } })); checks++;
+    const offAgain = await req(cashier.token, 'POST', '/sales', sale(5, 1000, { clientId: `${run}-k3`, offlineAt: soldAt }), 201);
+    assert.equal(offAgain.document.id, off.document.id); assert.equal(await stockOf(), -2); checks += 2;
+    // Reloj del PC adelantado: queda en la hora actual, no en el futuro.
+    await app.prisma.stock.update({ where: { branchId_variantId: { branchId: A.id, variantId: pan.id } }, data: { quantity: { increment: 10 } } });
+    const future = await req(cashier.token, 'POST', '/sales', sale(1, 1200, { clientId: `${run}-k4`, offlineAt: new Date(Date.now() + 3600_000).toISOString() }), 201);
+    assert.ok(Date.parse(future.document.createdAt) <= Date.now()); assert.equal(future.document.offlineIssues, undefined); checks += 2;
+    // Más de 7 días u hora inválida: se rechaza.
+    await req(cashier.token, 'POST', '/sales', sale(1, 1200, { clientId: `${run}-k5`, offlineAt: new Date(Date.now() - 8 * 86400_000).toISOString() }), 409);
+    await req(cashier.token, 'POST', '/sales', sale(1, 1200, { clientId: `${run}-k6`, offlineAt: 'ayer' }), 409);
+    // Descuento del cajero sobre su tope y producto desactivado después: pasa y queda anotado.
+    const capBefore = (await app.prisma.company.findFirstOrThrow({ orderBy: { id: 'asc' } })).maxCashierDiscountPct;
+    await app.prisma.company.updateMany({ data: { maxCashierDiscountPct: 10 } });
+    try {
+      const disc = sale(1, 1200, { clientId: `${run}-k7`, offlineAt: new Date().toISOString(), discountReason: 'Cliente frecuente' });
+      disc.lines[0].discountAmount = 600; disc.lines[0].subtotal = 600; disc.payments[0].amount = 600;
+      await req(cashier.token, 'POST', '/sales', { ...disc, clientId: `${run}-k8`, offlineAt: undefined }, 409); // en línea pide autorización
+      await app.prisma.product.update({ where: { id: pan.productId }, data: { isActive: false } });
+      const d = await req(cashier.token, 'POST', '/sales', disc, 201);
+      assert.ok(d.document.offlineIssues.some((m: string) => /\$480 sobre el tope del cajero/.test(m)), d.document.offlineIssues.join(' | '));
+      assert.ok(d.document.offlineIssues.some((m: string) => /ya no está disponible/.test(m))); checks += 2;
+    } finally {
+      await app.prisma.product.update({ where: { id: pan.productId }, data: { isActive: true } });
+      await app.prisma.company.updateMany({ data: { maxCashierDiscountPct: capBefore } });
+    }
+    const listedSales = await req(cashier.token, 'GET', `/sales?branchId=${A.id}&sessionId=${so.id}`);
+    assert.equal(listedSales.filter((x: { offlineAt?: string }) => x.offlineAt).length, 3); checks++; // k3, k4 y k7
+    // El resumen del día las cuenta y lista las que hay que revisar.
+    const daySum = await req(admin.token, 'GET', `/reports/day-summary?branchId=${A.id}&date=${chileToday}`);
+    assert.ok(daySum.offline.count >= 3); checks++;
+    assert.ok(daySum.offline.toReview.some((d: { id: string; issues: string[] }) => d.id === off.document.id && d.issues.length === 2)); checks++;
+    assert.ok(!daySum.offline.toReview.some((d: { id: string }) => d.id === future.document.id)); checks++;
+    // La caja se cerró antes de que llegara la venta: se avisa para registrarla a mano.
+    const sumOff = await req(cashier.token, 'GET', `/cash-sessions/${so.id}/summary`);
+    await req(cashier.token, 'POST', `/cash-sessions/${so.id}/close`, { declaredCash: sumOff.expectedCash });
+    const late = await post(cashier.token, sale(1, 1200, { clientId: `${run}-k9`, offlineAt: new Date().toISOString() }));
+    assert.equal(late.statusCode, 409); assert.match(late.json().message, /se cerró antes/); checks += 2;
+  }
+
+  console.log(`EXTRAS OK: ${checks} checks (importación, precios, fiado, pedido sugerido, cuentas por pagar, gastos y resultado, vencimientos, precios en bloque, conteo de caja, cotizaciones, promociones, ventas por hora y cajero, respaldo, productos sin movimiento, cuadratura de tarjetas, garantías, resumen del día, IVA, mermas, historial de stock, devoluciones a proveedor, saldo a favor, categorías del catálogo, facturas duplicadas, personal con pre-liquidación y ventas sin conexión)`);
 } finally {
   await app.prisma.user.updateMany({ where: { id: { in: users } }, data: { isActive: false } });
   await app.prisma.branch.updateMany({ where: { id: { in: branches } }, data: { isActive: false } });

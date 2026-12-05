@@ -24,7 +24,7 @@ function receiptText(r: Receipt): string {
   const d = r.document;
   const lines = [
     r.company.name, `RUT ${r.company.rut}`, r.branch.name, "",
-    `${DOC_LABEL[d.docType]} ${d.folio ? `N° ${d.folio}` : ""}`.trim(), formatDateTime(d.createdAt), "",
+    `${DOC_LABEL[d.docType]} ${d.folio ? `N° ${d.folio}` : ""}`.trim() + (d.status === "PENDING_ISSUE" ? " (provisorio)" : ""), formatDateTime(d.createdAt), "",
     ...r.lines.flatMap((l) => [
       `${qty.format(l.quantity)} x ${l.name}  ${formatCurrency(l.subtotal)}${l.discountAmount ? ` (desc. −${formatCurrency(l.discountAmount)})` : ""}`,
       ...(warrantyLine(l) ? [`   ${warrantyLine(l)}`] : []),
@@ -42,12 +42,22 @@ function receiptText(r: Receipt): string {
  */
 export default function ReceiptPage() {
   const { id } = useParams<{ id: string }>();
+  const receipt = useQuery({ queryKey: ["receipt", id], queryFn: () => apiClient.getReceipt(id!), enabled: !!id });
+  return (
+    <ReceiptLayout receipt={receipt.data} loading={receipt.isPending} error={receipt.isError ? receipt.error.message : null} back={{ to: "/pos/ventas", label: "Ventas" }} />
+  );
+}
+
+/** Barra (volver, papel, compartir, imprimir) y el comprobante. También para ventas sin conexión. */
+export function ReceiptLayout({ receipt: r, loading, error, back, notice }: {
+  receipt?: Receipt; loading: boolean; error: string | null; back: { to: string; label: string };
+  /** Aviso impreso bajo el tipo de documento (p. ej. venta sin conexión, provisoria). */
+  notice?: string;
+}) {
   const [width, setWidth] = useState<"58" | "80">(() => {
     try { return localStorage.getItem(WIDTH_PREF) === "58" ? "58" : "80"; } catch { return "80"; }
   });
   useEffect(() => { try { localStorage.setItem(WIDTH_PREF, width); } catch { /* sin almacenamiento */ } }, [width]);
-  const receipt = useQuery({ queryKey: ["receipt", id], queryFn: () => apiClient.getReceipt(id!), enabled: !!id });
-  const r = receipt.data;
 
   useEffect(() => {
     if (r) document.title = `${DOC_LABEL[r.document.docType]} ${r.document.folio ?? ""} · Retail Flow`;
@@ -73,7 +83,7 @@ export default function ReceiptPage() {
     <div className="min-h-dvh bg-muted print:bg-white">
       <style>{`@media print { @page { size: ${width}mm auto; margin: 3mm; } }`}</style>
       <div className="print:hidden sticky top-0 z-10 flex flex-wrap items-center gap-2 border-b bg-background px-3 py-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
-        <Button asChild variant="ghost" size="sm"><Link to="/pos/ventas"><ArrowLeft className="h-4 w-4 mr-1" aria-hidden="true" />Ventas</Link></Button>
+        <Button asChild variant="ghost" size="sm"><Link to={back.to}><ArrowLeft className="h-4 w-4 mr-1" aria-hidden="true" />{back.label}</Link></Button>
         <div className="ml-auto flex items-center gap-2">
           <label className="text-sm text-muted-foreground" htmlFor="paper">Papel</label>
           <select id="paper" className="h-9 rounded-md border bg-background px-2 text-sm" value={width} onChange={(e) => setWidth(e.target.value as "58" | "80")}>
@@ -84,8 +94,8 @@ export default function ReceiptPage() {
         </div>
       </div>
 
-      {receipt.isPending && <p role="status" className="p-6 text-center text-muted-foreground">Cargando comprobante…</p>}
-      {receipt.isError && <p role="alert" className="p-6 text-center text-destructive">{receipt.error.message}</p>}
+      {loading && <p role="status" className="p-6 text-center text-muted-foreground">Cargando comprobante…</p>}
+      {error && <p role="alert" className="p-6 text-center text-destructive">{error}</p>}
 
       {r && (
         <article
@@ -104,6 +114,7 @@ export default function ReceiptPage() {
             {DOC_LABEL[r.document.docType]}{r.document.folio ? ` N° ${r.document.folio}` : ""}
             {STATUS_NOTE[r.document.status] && ` · ${STATUS_NOTE[r.document.status]}`}
           </p>
+          {notice && <p className="text-center font-bold uppercase">{notice}</p>}
           <p className="text-center">{formatDateTime(r.document.createdAt)}</p>
           {(r.registerName || r.cashierName) && <p className="text-center">{[r.registerName, r.cashierName].filter(Boolean).join(" · ")}</p>}
           {r.customer && <p className="text-center break-words">Cliente: {r.customer.name} · {r.customer.rut}</p>}

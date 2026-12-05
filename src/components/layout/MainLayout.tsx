@@ -2,6 +2,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import KeyboardShortcuts from './KeyboardShortcuts';
+import OfflineStatus from '@/components/OfflineStatus';
 import Sidebar from './Sidebar';
 import { useApp } from '@/state/AppContext';
 import BranchSelector from '@/modules/pos/components/BranchSelector';
@@ -48,6 +49,7 @@ export default function MainLayout() {
           </div>
         </header>
         <div className="hidden md:flex justify-end px-6 border-b"><KeyboardShortcuts /></div>
+        <OfflineStatus />
         <div className="flex-1 min-h-0 overflow-auto overscroll-contain pb-[env(safe-area-inset-bottom)]">
           <Suspense fallback={<p role="status" className="p-6 text-sm text-muted-foreground">Cargando…</p>}>
             <Outlet />

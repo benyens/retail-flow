@@ -193,7 +193,9 @@ export interface ApiClient {
     /** Autorización de encargado cuando el cajero supera su tope de descuento. */
     discountApprovalId?: string,
     /** Cotización que se vende: queda vendida con esta venta. */
-    quoteId?: string
+    quoteId?: string,
+    /** Clave de la caja (un reintento no duplica la venta) y hora si se vendió sin conexión. */
+    options?: import('@/types').SaleOptions
   ): Promise<{ document: SalesDocument; dteRequest: DTERequest }>;
   /** Tope de descuento de cajeros y otros ajustes del POS. */
   getPosSettings(): Promise<import('@/types').PosSettings>;

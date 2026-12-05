@@ -28,8 +28,9 @@ const toDef = (p: { id: string; name: string; type: PromotionType; buyQty: numbe
 });
 
 /** Promociones vigentes hoy (horario de Chile) en un local: activas, dentro de fechas y para ese local o todos. */
-export async function loadActivePromotions(db: Db, branchId: string): Promise<PromoDef[]> {
-  const today = todayUtc();
+/** Promociones vigentes en el local el día (en Chile) de `at`; por defecto hoy. */
+export async function loadActivePromotions(db: Db, branchId: string, at?: Date): Promise<PromoDef[]> {
+  const today = at ? new Date(`${chileDay(at)}T00:00:00Z`) : todayUtc();
   const promos = await db.promotion.findMany({
     where: { isActive: true, startsOn: { lte: today }, endsOn: { gte: today }, OR: [{ branches: { none: {} } }, { branches: { some: { branchId } } }] },
     include: { items: { select: { variantId: true } } },
