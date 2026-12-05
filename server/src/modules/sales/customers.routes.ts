@@ -10,6 +10,10 @@ const customerSchema = z.object({
   email: z.string().email().optional(),
   phone: z.string().optional(),
   address: z.string().optional(),
+  // Los pide la factura electrónica (largos del SII para el receptor).
+  giro: z.string().trim().max(40, "El giro va hasta 40 caracteres").optional(),
+  comuna: z.string().trim().max(20, "La comuna va hasta 20 caracteres").optional(),
+  city: z.string().trim().max(20, "La ciudad va hasta 20 caracteres").optional(),
 });
 const customerPatchSchema = customerSchema.partial();
 const amount = z.number().int().positive().max(100_000_000);

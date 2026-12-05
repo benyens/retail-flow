@@ -156,6 +156,23 @@ try {
   assert.deepEqual(orgAudit.map((l: { action: string }) => l.action), ['CREATE_CASH_REGISTER']);
   assertions += 16;
 
+  // Datos tributarios (boleta y factura electrónica): códigos con su formato, se pueden vaciar.
+  const nbTax = await req(admin.token, 'PATCH', `/organization/branches/${nb.id}`, { comuna: 'Ñuñoa', city: 'Santiago', siiCode: '123456' });
+  assert.equal(nbTax.siiCode, '123456'); assert.equal(nbTax.comuna, 'Ñuñoa');
+  await req(admin.token, 'PATCH', `/organization/branches/${nb.id}`, { siiCode: 'ABC' }, 422);
+  assert.equal((await req(admin.token, 'PATCH', `/organization/branches/${nb.id}`, { siiCode: '' })).siiCode, null);
+  const coBefore = await req(admin.token, 'GET', '/company');
+  await req(admin.token, 'PATCH', '/company', { acteco: '12345' }, 422);
+  await req(admin.token, 'PATCH', '/company', { giro: 'x'.repeat(81) }, 422);
+  const co = await req(admin.token, 'PATCH', '/company', { giro: 'Venta al por menor', acteco: '471100', comuna: 'Ñuñoa' });
+  assert.equal(co.acteco, '471100'); assert.equal(co.giro, 'Venta al por menor');
+  assert.equal((await req(admin.token, 'GET', '/settings/pos')).company.giro, 'Venta al por menor');
+  await req(admin.token, 'PATCH', '/company', { giro: coBefore.giro ?? '', acteco: coBefore.acteco ?? '', comuna: coBefore.comuna ?? '' });
+  await req(admin.token, 'POST', '/customers', { name: `${run} Empresa`, rut: `${run}-TX`, giro: 'x'.repeat(41) }, 422);
+  const taxCustomer = await req(admin.token, 'POST', '/customers', { name: `${run} Empresa`, rut: `${run}-TX`, giro: 'Ferretería', comuna: 'Maipú' }, 201);
+  assert.equal(taxCustomer.giro, 'Ferretería'); assert.equal(taxCustomer.comuna, 'Maipú');
+  assertions += 9;
+
   // Lista de precios por local: la sucursal NEW usa "Minimarket" (vacía); el producto del
   // run no se ve ni se vende ahí hasta tener precio en esa lista, y se cobra ese precio.
   await req(manager.token, 'POST', '/price-lists', { name: 'x' }, 403);

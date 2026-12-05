@@ -297,16 +297,19 @@ function AdjustDialog({ open, customer, branchId, onClose, onDone }: { open: boo
 }
 
 function CustomerFormDialog({ value, onClose, onSaved }: { value: Customer | "new" | null; onClose: () => void; onSaved: () => void }) {
-  const [form, setForm] = useState({ name: "", rut: "", phone: "", email: "", address: "" });
+  const [form, setForm] = useState({ name: "", rut: "", phone: "", email: "", address: "", comuna: "", giro: "" });
   const [busy, setBusy] = useState(false);
   useEffect(() => {
-    if (value && value !== "new") setForm({ name: value.name, rut: value.rut, phone: value.phone ?? "", email: value.email ?? "", address: value.address ?? "" });
-    else if (value === "new") setForm({ name: "", rut: "", phone: "", email: "", address: "" });
+    if (value && value !== "new") setForm({ name: value.name, rut: value.rut, phone: value.phone ?? "", email: value.email ?? "", address: value.address ?? "", comuna: value.comuna ?? "", giro: value.giro ?? "" });
+    else if (value === "new") setForm({ name: "", rut: "", phone: "", email: "", address: "", comuna: "", giro: "" });
   }, [value]);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim() || !form.rut.trim()) return toast.error("Nombre y RUT son obligatorios");
-    const data = { name: form.name.trim(), rut: form.rut.trim(), phone: form.phone.trim() || undefined, email: form.email.trim() || undefined, address: form.address.trim() || undefined };
+    const data = {
+      name: form.name.trim(), rut: form.rut.trim(), phone: form.phone.trim() || undefined, email: form.email.trim() || undefined,
+      address: form.address.trim() || undefined, comuna: form.comuna.trim() || undefined, giro: form.giro.trim() || undefined,
+    };
     setBusy(true);
     try {
       if (value === "new") await apiClient.createCustomer(data);
@@ -335,6 +338,8 @@ function CustomerFormDialog({ value, onClose, onSaved }: { value: Customer | "ne
           {field("phone", "Celular (para WhatsApp)", { inputMode: "tel", placeholder: "9 1234 5678", maxLength: 20 })}
           {field("email", "Correo", { type: "email", maxLength: 120 })}
           {field("address", "Dirección", { maxLength: 200 })}
+          {field("comuna", "Comuna", { maxLength: 20 })}
+          {field("giro", "Giro (para facturas)", { maxLength: 40 })}
           <DialogFooter className="gap-2 sm:gap-0">
             <Button type="button" variant="outline" onClick={onClose} disabled={busy}>Cancelar</Button>
             <Button type="submit" disabled={busy}>{busy ? "Guardando…" : "Guardar"}</Button>

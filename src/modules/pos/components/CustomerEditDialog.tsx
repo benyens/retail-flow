@@ -33,6 +33,8 @@ export function CustomerEditDialog({
   const [email, setEmail] = useState(customer.email ?? "");
   const [phone, setPhone] = useState(customer.phone ?? "");
   const [address, setAddress] = useState(customer.address ?? "");
+  const [comuna, setComuna] = useState(customer.comuna ?? "");
+  const [giro, setGiro] = useState(customer.giro ?? "");
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -42,6 +44,8 @@ export function CustomerEditDialog({
       setEmail(customer.email ?? "");
       setPhone(customer.phone ?? "");
       setAddress(customer.address ?? "");
+      setComuna(customer.comuna ?? "");
+      setGiro(customer.giro ?? "");
     }
   }, [open, customer]);
 
@@ -59,6 +63,8 @@ export function CustomerEditDialog({
         email: email || undefined,
         phone: phone || undefined,
         address: address || undefined,
+        comuna: comuna.trim() || undefined,
+        giro: giro.trim() || undefined,
       });
       toast.success("Cliente actualizado");
       onUpdated(updated);
@@ -80,8 +86,9 @@ export function CustomerEditDialog({
         <div className="mt-3 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[60vh] overflow-auto">
             <div className="space-y-2">
-              <Label>RUT</Label>
+              <Label htmlFor="ce-rut">RUT</Label>
               <Input
+                id="ce-rut"
                 value={rut}
                 onChange={(e) => setRut(e.target.value)}
                 placeholder="12345678-9"
@@ -89,8 +96,9 @@ export function CustomerEditDialog({
             </div>
 
             <div className="space-y-2 md:col-span-2">
-              <Label>Razón Social / Nombre</Label>
+              <Label htmlFor="ce-name">Razón Social / Nombre</Label>
               <Input
+                id="ce-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 placeholder="Comercial XYZ Ltda. / Juan Pérez"
@@ -98,8 +106,9 @@ export function CustomerEditDialog({
             </div>
 
             <div className="space-y-2">
-              <Label>Email</Label>
+              <Label htmlFor="ce-email">Email</Label>
               <Input
+                id="ce-email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 type="email"
@@ -108,8 +117,9 @@ export function CustomerEditDialog({
             </div>
 
             <div className="space-y-2">
-              <Label>Teléfono</Label>
+              <Label htmlFor="ce-phone">Teléfono</Label>
               <Input
+                id="ce-phone"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+569..."
@@ -117,12 +127,23 @@ export function CustomerEditDialog({
             </div>
 
             <div className="space-y-2 md:col-span-2">
-              <Label>Dirección</Label>
+              <Label htmlFor="ce-address">Dirección</Label>
               <Input
+                id="ce-address"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Calle, número, comuna"
+                placeholder="Calle y número"
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="ce-comuna">Comuna</Label>
+              <Input id="ce-comuna" maxLength={20} value={comuna} onChange={(e) => setComuna(e.target.value)} />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="ce-giro">Giro (para facturas)</Label>
+              <Input id="ce-giro" maxLength={40} value={giro} onChange={(e) => setGiro(e.target.value)} />
             </div>
           </div>
         </div>

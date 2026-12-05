@@ -12,6 +12,12 @@ model Company {
   name    String
   rut     String   @unique
   address String
+  /// Giro comercial (va en la boleta y factura electrónica).
+  giro    String?
+  /// Código de actividad económica del SII (6 dígitos; obligatorio en facturas electrónicas).
+  acteco  String?
+  comuna  String?
+  city    String?
   /// Descuento máximo (%) que un CASHIER puede aplicar por producto; encargado y admin no tienen tope.
   maxCashierDiscountPct Decimal @default(5) @db.Decimal(5, 2)
   branches Branch[]
@@ -24,6 +30,10 @@ model Branch {
   companyId String
   name      String
   address   String
+  comuna    String?
+  city      String?
+  /// Código de la sucursal en el SII (lo asigna el SII al inscribirla; va en cada documento electrónico).
+  siiCode   String?
   isActive  Boolean @default(true)
   /// Lista de precios de venta del local; null = la lista por defecto. Define también
   /// qué productos se ven en el local (los que tienen precio en esa lista).
@@ -468,6 +478,10 @@ model Customer {
   email   String?
   phone   String?
   address String?
+  /// Giro y comuna: los pide la factura electrónica (el receptor).
+  giro    String?
+  comuna  String?
+  city    String?
   /// Cupo de fiado (null = no compra fiado).
   creditLimit Decimal? @db.Decimal(12, 2)
   /// Deuda actual: suma de su cuenta corriente. Negativa = saldo a favor. Solo se mueve

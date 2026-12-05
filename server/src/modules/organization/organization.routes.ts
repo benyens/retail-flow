@@ -3,11 +3,21 @@ import { z } from "zod";
 import { OrganizationService } from "./organization.service.js";
 
 const text = (max: number) => z.string().trim().min(1, "Campo obligatorio").max(max);
+// Opcionales que se pueden vaciar: "" o null quedan en null. Los largos son los del SII.
+const optText = (max: number) => z.string().trim().max(max, `Máximo ${max} caracteres`).nullable().transform((v) => v || null);
+const optCode = (re: RegExp, message: string) => z.string().trim().refine((v) => v === "" || re.test(v), message).nullable().transform((v) => v || null);
 const companySchema = z.object({
   name: text(120), rut: text(20), address: text(200),
+  giro: optText(80),
+  acteco: optCode(/^\d{6}$/, "El código de actividad del SII tiene 6 dígitos"),
+  comuna: optText(20), city: optText(20),
   maxCashierDiscountPct: z.number().finite().min(0, "El tope va de 0 a 100").max(100, "El tope va de 0 a 100"),
 }).partial();
-const branchCreate = z.object({ name: text(80), address: text(200) });
+const branchCreate = z.object({
+  name: text(80), address: text(200),
+  comuna: optText(20).optional(), city: optText(20).optional(),
+  siiCode: optCode(/^\d{1,9}$/, "El código de sucursal del SII son solo números").optional(),
+});
 const branchUpdate = branchCreate.extend({ isActive: z.boolean(), priceListId: z.string().min(1).nullable() }).partial();
 const priceListCreate = z.object({ name: text(60), copyFromId: z.string().min(1).optional() });
 const registerCreate = z.object({ name: text(60), code: text(20) });

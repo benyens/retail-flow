@@ -421,7 +421,7 @@ export class SaleService {
     const variantMap = new Map(variants.map(v => [v.id, v]));
     const cashPaid = doc.payments.filter(p => p.method === 'CASH').reduce((n, p) => n + Number(p.amount), 0);
     return {
-      company: { name: doc.branch.company.name, rut: doc.branch.company.rut, address: doc.branch.company.address },
+      company: { name: doc.branch.company.name, rut: doc.branch.company.rut, address: doc.branch.company.address, giro: doc.branch.company.giro ?? undefined },
       branch: { name: doc.branch.name, address: doc.branch.address },
       registerName: doc.cashSession.cashRegister.name, cashierName: cashier?.name ?? '',
       customer: doc.customer ? { name: doc.customer.name, rut: doc.customer.rut } : null,

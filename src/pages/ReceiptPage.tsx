@@ -106,6 +106,7 @@ export function ReceiptLayout({ receipt: r, loading, error, back, notice }: {
           <header className="text-center space-y-0.5">
             <p className="font-bold text-[14px] uppercase break-words">{r.company.name}</p>
             <p>RUT {r.company.rut}</p>
+            {r.company.giro && <p className="break-words">{r.company.giro}</p>}
             <p className="break-words">{r.branch.name}</p>
             {r.branch.address && r.branch.address !== "Sin dirección" && <p className="break-words">{r.branch.address}</p>}
           </header>

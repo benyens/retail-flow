@@ -17,6 +17,7 @@ export class AccountNotFoundError extends Error {
 type Tx = Prisma.TransactionClient;
 type CustomerRow = {
   id: string; name: string; rut: string; email: string | null; phone: string | null; address: string | null;
+  giro?: string | null; comuna?: string | null; city?: string | null;
   creditLimit: Prisma.Decimal | null; balance: Prisma.Decimal;
 };
 const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
@@ -24,6 +25,7 @@ const clp = (n: number) => `$${Math.round(n).toLocaleString("es-CL")}`;
 export function toCustomerDTO(c: CustomerRow) {
   return {
     id: c.id, name: c.name, rut: c.rut, email: c.email ?? undefined, phone: c.phone ?? undefined, address: c.address ?? undefined,
+    giro: c.giro || undefined, comuna: c.comuna || undefined, city: c.city || undefined,
     creditLimit: c.creditLimit == null ? null : Number(c.creditLimit), balance: Number(c.balance),
   };
 }

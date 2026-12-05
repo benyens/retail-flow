@@ -13,7 +13,8 @@ import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 
-type BranchForm = { id?: string; name: string; address: string; isActive: boolean; priceListId: string | null };
+type BranchForm = { id?: string; name: string; address: string; comuna: string; city: string; siiCode: string; isActive: boolean; priceListId: string | null };
+const EMPTY_BRANCH: BranchForm = { name: "", address: "", comuna: "", city: "", siiCode: "", isActive: true, priceListId: null };
 type ListForm = { id?: string; name: string; copyFromId: string };
 type RegisterForm = { id?: string; branchId: string; branchName: string; name: string; code: string; isActive: boolean };
 
@@ -30,14 +31,18 @@ export default function OrganizationPage() {
   const defaultList = saleLists.find((l) => l.isDefault) ?? saleLists[0];
   const listName = (id: string | null | undefined) => (id ? saleLists.find((l) => l.id === id)?.name : undefined) ?? defaultList?.name ?? "–";
   const [listForm, setListForm] = useState<ListForm | null>(null);
-  const [companyForm, setCompanyForm] = useState({ name: "", rut: "", address: "", cap: "" });
+  const [companyForm, setCompanyForm] = useState({ name: "", rut: "", address: "", cap: "", giro: "", acteco: "", comuna: "", city: "" });
   const [savingCompany, setSavingCompany] = useState(false);
   const [branchForm, setBranchForm] = useState<BranchForm | null>(null);
   const [registerForm, setRegisterForm] = useState<RegisterForm | null>(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
-    if (company.data) setCompanyForm({ name: company.data.name, rut: company.data.rut, address: company.data.address, cap: String(company.data.maxCashierDiscountPct ?? 0) });
+    const c = company.data;
+    if (c) setCompanyForm({
+      name: c.name, rut: c.rut, address: c.address, cap: String(c.maxCashierDiscountPct ?? 0),
+      giro: c.giro ?? "", acteco: c.acteco ?? "", comuna: c.comuna ?? "", city: c.city ?? "",
+    });
   }, [company.data]);
 
   const refresh = async () => {
@@ -51,7 +56,10 @@ export default function OrganizationPage() {
     try {
       const cap = Number(companyForm.cap.replace(",", "."));
       if (!Number.isFinite(cap) || cap < 0 || cap > 100) { toast.error("El descuento máximo va de 0 a 100 %"); return; }
-      await apiClient.updateCompany({ name: companyForm.name.trim(), rut: companyForm.rut.trim(), address: companyForm.address.trim(), maxCashierDiscountPct: cap });
+      await apiClient.updateCompany({
+        name: companyForm.name.trim(), rut: companyForm.rut.trim(), address: companyForm.address.trim(), maxCashierDiscountPct: cap,
+        giro: companyForm.giro.trim(), acteco: companyForm.acteco.trim(), comuna: companyForm.comuna.trim(), city: companyForm.city.trim(),
+      });
       await qc.invalidateQueries({ queryKey: ["company"] });
       toast.success("Datos de la empresa guardados");
     } catch (err) {
@@ -66,7 +74,10 @@ export default function OrganizationPage() {
     if (!branchForm) return;
     setSaving(true);
     try {
-      const data = { name: branchForm.name.trim(), address: branchForm.address.trim() };
+      const data = {
+        name: branchForm.name.trim(), address: branchForm.address.trim(),
+        comuna: branchForm.comuna.trim() || null, city: branchForm.city.trim() || null, siiCode: branchForm.siiCode.trim() || null,
+      };
       if (branchForm.id) {
         await apiClient.updateBranch(branchForm.id, { ...data, isActive: branchForm.isActive, priceListId: branchForm.priceListId });
         toast.success("Sucursal actualizada");
@@ -125,6 +136,18 @@ export default function OrganizationPage() {
   const editRegister = (b: BranchWithRegisters, r: CashRegister) =>
     setRegisterForm({ id: r.id, branchId: b.id, branchName: b.name, name: r.name, code: r.code, isActive: r.isActive });
 
+  // Lo que pide cualquier proveedor de boleta/factura electrónica y todavía no está.
+  const missing: string[] = [];
+  if (company.data) {
+    const c = company.data;
+    const co = [!c.giro && "giro", !c.acteco && "código de actividad", !c.comuna && "comuna"].filter(Boolean);
+    if (co.length) missing.push(`Empresa: ${co.join(", ")}`);
+  }
+  for (const b of (branches.data ?? []).filter((x) => x.isActive)) {
+    // El código de sucursal del SII es opcional (la casa matriz no siempre tiene).
+    if (!b.comuna) missing.push(`${b.name}: comuna`);
+  }
+
   return (
     <div className="p-4 md:p-8 space-y-6 max-w-4xl">
       <div>
@@ -153,11 +176,38 @@ export default function OrganizationPage() {
                 <Input id="co-address" required maxLength={200} autoComplete="street-address" value={companyForm.address} onChange={(e) => setCompanyForm({ ...companyForm, address: e.target.value })} />
               </div>
               <div className="space-y-1">
+                <Label htmlFor="co-comuna">Comuna</Label>
+                <Input id="co-comuna" maxLength={20} value={companyForm.comuna} onChange={(e) => setCompanyForm({ ...companyForm, comuna: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="co-city">Ciudad</Label>
+                <Input id="co-city" maxLength={20} value={companyForm.city} onChange={(e) => setCompanyForm({ ...companyForm, city: e.target.value })} />
+              </div>
+              <div className="space-y-1 sm:col-span-2">
+                <Label htmlFor="co-giro">Giro</Label>
+                <Input id="co-giro" maxLength={80} placeholder="Como aparece en el SII" value={companyForm.giro} onChange={(e) => setCompanyForm({ ...companyForm, giro: e.target.value })} />
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="co-acteco">Código de actividad (SII)</Label>
+                <Input id="co-acteco" inputMode="numeric" maxLength={6} spellCheck={false} value={companyForm.acteco} onChange={(e) => setCompanyForm({ ...companyForm, acteco: e.target.value.replace(/\D/g, "") })} aria-describedby="co-acteco-hint" />
+                <p id="co-acteco-hint" className="text-xs text-muted-foreground">6 dígitos; está en los datos del contribuyente en el SII. Lo pide la factura electrónica.</p>
+              </div>
+              <div className="space-y-1">
                 <Label htmlFor="co-cap">Descuento máximo de cajeros (%)</Label>
                 <Input id="co-cap" inputMode="decimal" required value={companyForm.cap} onChange={(e) => setCompanyForm({ ...companyForm, cap: e.target.value })} aria-describedby="co-cap-hint" />
                 <p id="co-cap-hint" className="text-xs text-muted-foreground">Por producto. Encargados y administradores no tienen tope. 0 = los cajeros no pueden descontar.</p>
               </div>
-              <div className="sm:col-span-2">
+              <div className="sm:col-span-2 space-y-3">
+                {branches.data && (
+                  missing.length > 0 ? (
+                    <div className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-sm">
+                      <p className="font-medium">Para conectar la boleta electrónica faltan estos datos:</p>
+                      <ul className="list-disc pl-5">{missing.map((m) => <li key={m}>{m}</li>)}</ul>
+                    </div>
+                  ) : (
+                    <p className="text-sm text-success">Están los datos que pide la boleta electrónica.</p>
+                  )
+                )}
                 <Button type="submit" disabled={savingCompany}>{savingCompany ? "Guardando…" : "Guardar empresa"}</Button>
               </div>
             </form>
@@ -193,7 +243,7 @@ export default function OrganizationPage() {
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h2 className="text-lg font-semibold flex items-center gap-2"><Building2 className="h-5 w-5" aria-hidden="true" />Sucursales</h2>
-        <Button onClick={() => setBranchForm({ name: "", address: "", isActive: true, priceListId: null })}><Plus className="h-4 w-4 mr-1" aria-hidden="true" />Nueva sucursal</Button>
+        <Button onClick={() => setBranchForm({ ...EMPTY_BRANCH })}><Plus className="h-4 w-4 mr-1" aria-hidden="true" />Nueva sucursal</Button>
       </div>
 
       {branches.isPending && <p role="status" className="text-sm text-muted-foreground">Cargando…</p>}
@@ -205,10 +255,13 @@ export default function OrganizationPage() {
               <div className="flex flex-wrap items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="font-semibold flex items-center gap-2">{b.name}{!b.isActive && <Badge variant="secondary">Inactiva</Badge>}</p>
-                  <p className="text-sm text-muted-foreground break-words">{b.address}</p>
+                  <p className="text-sm text-muted-foreground break-words">{b.address}{b.comuna ? `, ${b.comuna}` : ""}{b.siiCode ? ` · código SII ${b.siiCode}` : ""}</p>
                   <p className="text-sm mt-0.5"><span className="text-muted-foreground">Lista de precios:</span> {listName(b.priceListId)}</p>
                 </div>
-                <Button variant="outline" size="sm" onClick={() => setBranchForm({ id: b.id, name: b.name, address: b.address, isActive: b.isActive, priceListId: b.priceListId ?? null })}>
+                <Button variant="outline" size="sm" onClick={() => setBranchForm({
+                  id: b.id, name: b.name, address: b.address, comuna: b.comuna ?? "", city: b.city ?? "", siiCode: b.siiCode ?? "",
+                  isActive: b.isActive, priceListId: b.priceListId ?? null,
+                })}>
                   <Pencil className="h-4 w-4 mr-1" aria-hidden="true" />Editar
                 </Button>
               </div>
@@ -247,6 +300,21 @@ export default function OrganizationPage() {
               <div className="space-y-1">
                 <Label htmlFor="br-address">Dirección</Label>
                 <Input id="br-address" required maxLength={200} autoComplete="street-address" value={branchForm.address} onChange={(e) => setBranchForm({ ...branchForm, address: e.target.value })} />
+              </div>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-1">
+                  <Label htmlFor="br-comuna">Comuna</Label>
+                  <Input id="br-comuna" maxLength={20} value={branchForm.comuna} onChange={(e) => setBranchForm({ ...branchForm, comuna: e.target.value })} />
+                </div>
+                <div className="space-y-1">
+                  <Label htmlFor="br-city">Ciudad</Label>
+                  <Input id="br-city" maxLength={20} value={branchForm.city} onChange={(e) => setBranchForm({ ...branchForm, city: e.target.value })} />
+                </div>
+              </div>
+              <div className="space-y-1">
+                <Label htmlFor="br-sii">Código de sucursal del SII</Label>
+                <Input id="br-sii" inputMode="numeric" maxLength={9} spellCheck={false} value={branchForm.siiCode} onChange={(e) => setBranchForm({ ...branchForm, siiCode: e.target.value.replace(/\D/g, "") })} aria-describedby="br-sii-hint" />
+                <p id="br-sii-hint" className="text-xs text-muted-foreground">Opcional. Lo asigna el SII al inscribir una sucursal y va en cada documento electrónico de este local.</p>
               </div>
               <div className="space-y-1">
                 <Label htmlFor="br-list">Lista de precios</Label>

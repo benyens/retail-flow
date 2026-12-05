@@ -171,8 +171,8 @@ getReorderSuggestions(branchId: string, days: number, coverDays: number): Promis
   getCompany(): Promise<import('@/types').Company> { return get("/company"); }
   updateCompany(p: Partial<Omit<import('@/types').Company, 'id'>>): Promise<import('@/types').Company> { return patch("/company", p); }
   listAllBranches(): Promise<import('@/types').BranchWithRegisters[]> { return get("/organization/branches"); }
-  createBranch(input: { name: string; address: string }): Promise<import('@/types').BranchWithRegisters> { return post("/organization/branches", input); }
-  updateBranch(id: string, p: Partial<{ name: string; address: string; isActive: boolean; priceListId: string | null }>): Promise<import('@/types').BranchWithRegisters> { return patch(`/organization/branches/${id}`, p); }
+  createBranch(input: { name: string; address: string; comuna?: string | null; city?: string | null; siiCode?: string | null }): Promise<import('@/types').BranchWithRegisters> { return post("/organization/branches", input); }
+  updateBranch(id: string, p: Partial<{ name: string; address: string; comuna: string | null; city: string | null; siiCode: string | null; isActive: boolean; priceListId: string | null }>): Promise<import('@/types').BranchWithRegisters> { return patch(`/organization/branches/${id}`, p); }
   createCashRegister(branchId: string, input: { name: string; code: string }): Promise<CashRegister> { return post(`/organization/branches/${branchId}/registers`, input); }
   updateCashRegister(id: string, p: Partial<{ name: string; code: string; isActive: boolean }>): Promise<CashRegister> { return patch(`/organization/registers/${id}`, p); }
 

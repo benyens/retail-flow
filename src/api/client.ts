@@ -62,8 +62,8 @@ export interface ApiClient {
   getCompany(): Promise<import('@/types').Company>;
   updateCompany(patch: Partial<Omit<import('@/types').Company, 'id'>>): Promise<import('@/types').Company>;
   listAllBranches(): Promise<import('@/types').BranchWithRegisters[]>;
-  createBranch(input: { name: string; address: string }): Promise<import('@/types').BranchWithRegisters>;
-  updateBranch(id: string, patch: Partial<{ name: string; address: string; isActive: boolean; priceListId: string | null }>): Promise<import('@/types').BranchWithRegisters>;
+  createBranch(input: { name: string; address: string; comuna?: string | null; city?: string | null; siiCode?: string | null }): Promise<import('@/types').BranchWithRegisters>;
+  updateBranch(id: string, patch: Partial<{ name: string; address: string; comuna: string | null; city: string | null; siiCode: string | null; isActive: boolean; priceListId: string | null }>): Promise<import('@/types').BranchWithRegisters>;
   createCashRegister(branchId: string, input: { name: string; code: string }): Promise<CashRegister>;
   updateCashRegister(id: string, patch: Partial<{ name: string; code: string; isActive: boolean }>): Promise<CashRegister>;
   

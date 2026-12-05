@@ -7,13 +7,19 @@ export interface Company {
   address: string;
   /** Descuento máximo (%) por producto para cajeros; encargado y admin sin tope. */
   maxCashierDiscountPct?: number;
+  /** Datos que pide la boleta y factura electrónica. */
+  giro?: string;
+  /** Código de actividad económica del SII (6 dígitos). */
+  acteco?: string;
+  comuna?: string;
+  city?: string;
 }
 
 /** Ajustes que el POS necesita (cualquier usuario). */
 export interface PosSettings {
   maxCashierDiscountPct: number;
   /** Datos del comprobante (para imprimir ventas hechas sin conexión). */
-  company?: { name: string; rut: string; address: string };
+  company?: { name: string; rut: string; address: string; giro?: string };
 }
 
 /** Encargado o admin del local que puede autorizar un descuento sobre el tope del cajero. */
@@ -38,6 +44,10 @@ export interface Branch {
   companyId: string;
   name: string;
   address: string;
+  comuna?: string | null;
+  city?: string | null;
+  /** Código de la sucursal en el SII (va en cada documento electrónico). */
+  siiCode?: string | null;
   isActive: boolean;
   /** Lista de precios de venta del local; null = la lista por defecto. */
   priceListId?: string | null;
@@ -360,7 +370,7 @@ export interface SalesReport {
 }
 
 export interface Receipt {
-  company: { name: string; rut: string; address: string };
+  company: { name: string; rut: string; address: string; giro?: string };
   branch: { name: string; address: string };
   registerName: string;
   cashierName: string;
@@ -518,6 +528,10 @@ export interface Customer {
   email?: string;
   phone?: string;
   address?: string;
+  /** Giro y comuna: los pide la factura electrónica. */
+  giro?: string;
+  comuna?: string;
+  city?: string;
   /** Cupo de fiado; null o ausente = no compra fiado. */
   creditLimit?: number | null;
   /** Deuda de fiado (negativa = saldo a favor). */

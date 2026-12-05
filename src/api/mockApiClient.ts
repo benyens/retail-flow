@@ -119,7 +119,7 @@ export class MockApiClient implements ApiClient {
     await delay(150);
     return BRANCHES.map(b => ({ ...b, cashRegisters: CASH_REGISTERS.filter(r => r.branchId === b.id) }));
   }
-  async createBranch(input: { name: string; address: string }): Promise<import('@/types').BranchWithRegisters> {
+  async createBranch(input: { name: string; address: string; comuna?: string | null; city?: string | null; siiCode?: string | null }): Promise<import('@/types').BranchWithRegisters> {
     await delay(150);
     const branch = { id: `branch-${Date.now()}`, companyId: this.company.id, ...input, isActive: true };
     BRANCHES.push(branch);
@@ -127,7 +127,7 @@ export class MockApiClient implements ApiClient {
     CASH_REGISTERS.push(register);
     return { ...branch, cashRegisters: [register] };
   }
-  async updateBranch(id: string, patch: Partial<{ name: string; address: string; isActive: boolean; priceListId: string | null }>): Promise<import('@/types').BranchWithRegisters> {
+  async updateBranch(id: string, patch: Partial<{ name: string; address: string; comuna: string | null; city: string | null; siiCode: string | null; isActive: boolean; priceListId: string | null }>): Promise<import('@/types').BranchWithRegisters> {
     await delay(150);
     const b = BRANCHES.find(b => b.id === id);
     if (!b) throw new Error('Sucursal no encontrada');

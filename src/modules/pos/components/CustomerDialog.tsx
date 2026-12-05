@@ -27,6 +27,8 @@ export function CustomerDialog({ open, onCancel, onCreated }: CustomerDialogProp
   const [email, setEmail] = useState("");
   const [phone, setPhone] = useState("");
   const [address, setAddress] = useState("");
+  const [comuna, setComuna] = useState("");
+  const [giro, setGiro] = useState("");
   const [saving, setSaving] = useState(false);
 
   const handleSave = async () => {
@@ -44,6 +46,8 @@ export function CustomerDialog({ open, onCancel, onCreated }: CustomerDialogProp
         email: email || undefined,
         phone: phone || undefined,
         address: address || undefined,
+        comuna: comuna.trim() || undefined,
+        giro: giro.trim() || undefined,
       });
       toast.success("Cliente creado");
       onCreated(customer);
@@ -56,6 +60,8 @@ export function CustomerDialog({ open, onCancel, onCreated }: CustomerDialogProp
       setEmail("");
       setPhone("");
       setAddress("");
+      setComuna("");
+      setGiro("");
     } catch (e) {
       console.error(e);
       toast.error("Error al crear cliente");
@@ -75,8 +81,9 @@ export function CustomerDialog({ open, onCancel, onCreated }: CustomerDialogProp
         <div className="mt-3 space-y-4">
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 max-h-[60vh] overflow-auto">
             <div className="space-y-2">
-              <Label>RUT</Label>
+              <Label htmlFor="cd-rut">RUT</Label>
               <Input
+                id="cd-rut"
                 value={rut}
                 onChange={(e) => setRut(e.target.value)}
                 placeholder="12345678-9"
@@ -84,8 +91,9 @@ export function CustomerDialog({ open, onCancel, onCreated }: CustomerDialogProp
             </div>
 
             <div className="space-y-2">
-              <Label>Razón Social / Nombre Fantasía</Label>
+              <Label htmlFor="cd-business">Razón Social / Nombre Fantasía</Label>
               <Input
+                id="cd-business"
                 value={businessName}
                 onChange={(e) => setBusinessName(e.target.value)}
                 placeholder="Comercial XYZ Ltda."
@@ -93,8 +101,9 @@ export function CustomerDialog({ open, onCancel, onCreated }: CustomerDialogProp
             </div>
 
             <div className="space-y-2">
-              <Label>Nombre</Label>
+              <Label htmlFor="cd-first">Nombre</Label>
               <Input
+                id="cd-first"
                 value={firstName}
                 onChange={(e) => setFirstName(e.target.value)}
                 placeholder="Nombre"
@@ -102,8 +111,9 @@ export function CustomerDialog({ open, onCancel, onCreated }: CustomerDialogProp
             </div>
 
             <div className="space-y-2">
-              <Label>Apellido</Label>
+              <Label htmlFor="cd-last">Apellido</Label>
               <Input
+                id="cd-last"
                 value={lastName}
                 onChange={(e) => setLastName(e.target.value)}
                 placeholder="Apellido"
@@ -111,8 +121,9 @@ export function CustomerDialog({ open, onCancel, onCreated }: CustomerDialogProp
             </div>
 
             <div className="space-y-2">
-              <Label>Email</Label>
+              <Label htmlFor="cd-email">Email</Label>
               <Input
+                id="cd-email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 type="email"
@@ -121,8 +132,9 @@ export function CustomerDialog({ open, onCancel, onCreated }: CustomerDialogProp
             </div>
 
             <div className="space-y-2">
-              <Label>Teléfono</Label>
+              <Label htmlFor="cd-phone">Teléfono</Label>
               <Input
+                id="cd-phone"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
                 placeholder="+569..."
@@ -130,12 +142,23 @@ export function CustomerDialog({ open, onCancel, onCreated }: CustomerDialogProp
             </div>
 
             <div className="space-y-2 md:col-span-2">
-              <Label>Dirección</Label>
+              <Label htmlFor="cd-address">Dirección</Label>
               <Input
+                id="cd-address"
                 value={address}
                 onChange={(e) => setAddress(e.target.value)}
-                placeholder="Calle, número, comuna"
+                placeholder="Calle y número"
               />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="cd-comuna">Comuna</Label>
+              <Input id="cd-comuna" maxLength={20} value={comuna} onChange={(e) => setComuna(e.target.value)} />
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="cd-giro">Giro (para facturas)</Label>
+              <Input id="cd-giro" maxLength={40} value={giro} onChange={(e) => setGiro(e.target.value)} />
             </div>
           </div>
         </div>
